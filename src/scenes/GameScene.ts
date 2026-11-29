@@ -65,11 +65,12 @@ export class GameScene extends Phaser.Scene {
     if (new URLSearchParams(window.location.search).has('demo')) {
       const focus = placeDemoFactory(this.sim);
       for (let i = 0; i < 60 * 25; i++) this.sim.tick();
+      // Bias slightly toward the furnace/chest so the full line reads on phone
       this.cameras.main.centerOn(
-        focus.focusX * TILE_SIZE,
-        focus.focusY * TILE_SIZE,
+        (focus.focusX + 1.5) * TILE_SIZE,
+        (focus.focusY + 0.5) * TILE_SIZE,
       );
-      this.cameras.main.setZoom(1.1);
+      this.cameras.main.setZoom(1.0);
       this.lastStatus = 'Demo factory placed (pixel art preview)';
     }
 
