@@ -6,10 +6,12 @@ import { tryInsertOntoBelt } from '../src/simulation/systems/BeltSystem';
 import { setAssemblerRecipe } from '../src/simulation/systems/ProductionSystem';
 import { selectResearch } from '../src/simulation/systems/ResearchSystem';
 import {
+  farLaneFromApproach,
   laneFromBeltLocal,
   nearLaneFromApproach,
   sideLoadLane,
 } from '../src/simulation/world/directions';
+import { findBeltItemPreferringLane } from '../src/simulation/systems/BeltSystem';
 
 /**
  * Phase 1 smelting loop + Phase 2 assembler/power/research loop (no Phaser).
@@ -34,6 +36,13 @@ function smokeBeltLanes(): void {
   }
   if (nearLaneFromApproach('E', 5, 6, 5, 5) !== 1) {
     throw new Error('near lane from south of E belt');
+  }
+  // Inserter south of E belt: drop near=right, take far=left
+  if (farLaneFromApproach('E', 5, 6, 5, 5) !== 0) {
+    throw new Error('far lane from south of E belt should be left');
+  }
+  if (farLaneFromApproach('E', 5, 4, 5, 5) !== 1) {
+    throw new Error('far lane from north of E belt should be right');
   }
   if (sideLoadLane('N', 'E') !== 1) throw new Error('side-load N→E = right (from south)');
   if (sideLoadLane('S', 'E') !== 0) throw new Error('side-load S→E = left (from north)');
@@ -101,7 +110,26 @@ function smokeBeltLanes(): void {
     throw new Error('side-load from south should enter right lane of E belt');
   }
 
-  console.log('SMOKE OK: belt left/right lanes + hand-drop + side-load');
+  // Inserter take prefers far lane: south of E belt → far = left
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', 20, 0, 'E')) {
+    throw new Error('lane smoke: take belt');
+  }
+  tryInsertOntoBelt(w, 20, 0, 'iron-ore', 0); // left / far from south
+  tryInsertOntoBelt(w, 20, 0, 'copper-ore', 1); // right / near from south
+  const takeBelt = w.buildings.get(getBuildingAt(w, 20, 0)!)!;
+  const preferFar = findBeltItemPreferringLane(
+    takeBelt,
+    farLaneFromApproach('E', 20, 1, 20, 0),
+  );
+  if (!preferFar || preferFar.lane !== 0 || preferFar.item.itemType !== 'iron-ore') {
+    throw new Error('inserter take should prefer far (left) iron-ore');
+  }
+  const preferNearDrop = nearLaneFromApproach('E', 20, 1, 20, 0);
+  if (preferNearDrop !== 1) {
+    throw new Error('inserter drop from south should be near (right)');
+  }
+
+  console.log('SMOKE OK: belt left/right lanes + hand-drop + side-load + take/place');
 }
 
 function smokePhase1Smelting(): void {

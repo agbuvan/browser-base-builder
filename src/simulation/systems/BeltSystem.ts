@@ -151,6 +151,28 @@ export function findBeltItemNear(
   return best;
 }
 
+/**
+ * Prefer `preferredLane` (Factorio inserter take = far lane), then the other.
+ * Within a lane, prefer the item closest to the end of the tile.
+ */
+export function findBeltItemPreferringLane(
+  belt: Building,
+  preferredLane: 0 | 1,
+): { lane: 0 | 1; index: number; item: BeltItem } | null {
+  if (!belt.belt) return null;
+  const order: (0 | 1)[] = [preferredLane, preferredLane === 0 ? 1 : 0];
+  for (const laneIndex of order) {
+    const items = belt.belt.lanes[laneIndex]!.items;
+    if (items.length === 0) continue;
+    let bestIndex = 0;
+    for (let i = 1; i < items.length; i++) {
+      if (items[i]!.position > items[bestIndex]!.position) bestIndex = i;
+    }
+    return { lane: laneIndex, index: bestIndex, item: items[bestIndex]! };
+  }
+  return null;
+}
+
 export function removeBeltItem(
   belt: Building,
   lane: 0 | 1,

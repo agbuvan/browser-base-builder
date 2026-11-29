@@ -11,9 +11,12 @@ import {
   takeOne,
 } from '../inventory';
 import { tileKey } from '../world/ChunkManager';
-import { nearLaneFromApproach } from '../world/directions';
 import {
-  findBeltItemNear,
+  farLaneFromApproach,
+  nearLaneFromApproach,
+} from '../world/directions';
+import {
+  findBeltItemPreferringLane,
   removeBeltItem,
   tryInsertOntoBelt,
 } from './BeltSystem';
@@ -47,9 +50,24 @@ function buildingAt(world: WorldState, x: number, y: number): Building | null {
   return world.buildings.get(id) ?? null;
 }
 
-function pickupFromTarget(_world: WorldState, target: Building): ItemStack | null {
+function pickupFromTarget(
+  _world: WorldState,
+  target: Building,
+  fromX: number,
+  fromY: number,
+  targetX: number,
+  targetY: number,
+): ItemStack | null {
   if (target.belt) {
-    const found = findBeltItemNear(target, true);
+    // Factorio: take from the far/opposite lane relative to the inserter.
+    const far = farLaneFromApproach(
+      target.belt.direction,
+      fromX,
+      fromY,
+      targetX,
+      targetY,
+    );
+    const found = findBeltItemPreferringLane(target, far);
     if (!found) return null;
     const removed = removeBeltItem(target, found.lane, found.index);
     if (!removed) return null;
@@ -128,9 +146,24 @@ function dropIntoTarget(
   return false;
 }
 
-function hasPickup(target: Building | null): boolean {
+function hasPickup(
+  target: Building | null,
+  fromX: number,
+  fromY: number,
+  targetX: number,
+  targetY: number,
+): boolean {
   if (!target) return false;
-  if (target.belt) return !!findBeltItemNear(target, true);
+  if (target.belt) {
+    const far = farLaneFromApproach(
+      target.belt.direction,
+      fromX,
+      fromY,
+      targetX,
+      targetY,
+    );
+    return !!findBeltItemPreferringLane(target, far);
+  }
   if (target.chest) return !!findFirstItem(target.chest.inventory);
   if (target.outputInventory) return !!findFirstItem(target.outputInventory);
   return false;
@@ -154,7 +187,11 @@ export function tickInserters(world: WorldState): void {
 
     switch (ins.state) {
       case 'idle': {
-        if (!hasPickup(pickupTarget)) break;
+        if (
+          !hasPickup(pickupTarget, building.x, building.y, pickupX, pickupY)
+        ) {
+          break;
+        }
         if (!hasFuel(building)) break;
         ins.state = 'swing-to-pickup';
         ins.swingProgress = 0;
@@ -168,7 +205,14 @@ export function tickInserters(world: WorldState): void {
           ins.swingProgress = 0;
           break;
         }
-        const item = pickupFromTarget(world, pickupTarget);
+        const item = pickupFromTarget(
+          world,
+          pickupTarget,
+          building.x,
+          building.y,
+          pickupX,
+          pickupY,
+        );
         if (!item) {
           ins.state = 'idle';
           ins.swingProgress = 0;

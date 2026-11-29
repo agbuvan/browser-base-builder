@@ -91,6 +91,22 @@ export function nearLaneFromApproach(
 }
 
 /**
+ * Far / opposite lane from an adjacent approach (inserter pickup side).
+ * Factorio: place on near, take from far.
+ */
+export function farLaneFromApproach(
+  beltDir: Direction,
+  fromX: number,
+  fromY: number,
+  beltX: number,
+  beltY: number,
+): 0 | 1 {
+  return nearLaneFromApproach(beltDir, fromX, fromY, beltX, beltY) === 0
+    ? 1
+    : 0;
+}
+
+/**
  * Lane under a sub-tile cursor (0..1 local coords). Hand-drop predictability.
  */
 export function laneFromBeltLocal(
