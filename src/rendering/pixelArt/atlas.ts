@@ -23,6 +23,7 @@ import {
   paintInserterBase,
   paintItem,
   paintLab,
+  paintLanePreview,
   paintPole,
   paintResource,
   paintSteamEngine,
@@ -123,6 +124,7 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
     frames.push({ name: `item_${item}`, pix: paintItem(item) });
   }
   frames.push({ name: 'ghost', pix: paintGhost() });
+  frames.push({ name: 'lane_preview', pix: paintLanePreview() });
 
   // Pack into a grid: cell size = max frame (96 for 3×3 buildings)
   const cell = TILE * 3;

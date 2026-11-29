@@ -11,6 +11,7 @@ import {
   takeOne,
 } from '../inventory';
 import { tileKey } from '../world/ChunkManager';
+import { nearLaneFromApproach } from '../world/directions';
 import {
   findBeltItemNear,
   removeBeltItem,
@@ -72,9 +73,18 @@ function dropIntoTarget(
   item: ItemStack,
   tx: number,
   ty: number,
+  fromX: number,
+  fromY: number,
 ): boolean {
   if (target.belt) {
-    return tryInsertOntoBelt(world, tx, ty, item.itemId, 0);
+    const lane = nearLaneFromApproach(
+      target.belt.direction,
+      fromX,
+      fromY,
+      tx,
+      ty,
+    );
+    return tryInsertOntoBelt(world, tx, ty, item.itemId, lane);
   }
 
   if (target.chest) {
@@ -184,7 +194,19 @@ export function tickInserters(world: WorldState): void {
           break;
         }
         if (!dropTarget) break;
-        if (!dropIntoTarget(world, dropTarget, ins.heldItem, dropX, dropY)) break;
+        if (
+          !dropIntoTarget(
+            world,
+            dropTarget,
+            ins.heldItem,
+            dropX,
+            dropY,
+            building.x,
+            building.y,
+          )
+        ) {
+          break;
+        }
         ins.heldItem = null;
         ins.state = 'idle';
         ins.swingProgress = 0;

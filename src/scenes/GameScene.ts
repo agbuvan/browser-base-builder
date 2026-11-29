@@ -36,6 +36,8 @@ export class GameScene extends Phaser.Scene {
   } | null = null;
   private ghostTile: { x: number; y: number } | null = null;
   private pointerTile = { x: 0, y: 0 };
+  /** Sub-tile cursor (0..1) for belt lane targeting. */
+  private pointerLocal = { x: 0.5, y: 0.5 };
   private placeHeld = false;
   private lastStatus = '';
   private toolMode: TouchToolMode = 'build';
@@ -67,11 +69,12 @@ export class GameScene extends Phaser.Scene {
       // Short warmup: items on belts + lit furnace, without burning through demo fuel
       for (let i = 0; i < 60 * 12; i++) this.sim.tick();
       this.cameras.main.centerOn(
-        (focus.focusX + 1) * TILE_SIZE,
-        (focus.focusY + 0.75) * TILE_SIZE,
+        focus.focusX * TILE_SIZE,
+        focus.focusY * TILE_SIZE,
       );
-      this.cameras.main.setZoom(0.95);
-      this.lastStatus = 'Demo: smelt + power + assembler + lab (Phase 2)';
+      // Zoom in on the belt strip so left/right channels are readable
+      this.cameras.main.setZoom(1.4);
+      this.lastStatus = 'Demo: belt lanes L/R + factory loop';
     }
 
     this.toolMode = 'build';
@@ -330,6 +333,10 @@ export class GameScene extends Phaser.Scene {
       x: Math.floor(worldPoint.x / TILE_SIZE),
       y: Math.floor(worldPoint.y / TILE_SIZE),
     };
+    this.pointerLocal = {
+      x: ((worldPoint.x / TILE_SIZE) % 1 + 1) % 1,
+      y: ((worldPoint.y / TILE_SIZE) % 1 + 1) % 1,
+    };
     this.ghostTile = { ...this.pointerTile };
   }
 
@@ -346,6 +353,8 @@ export class GameScene extends Phaser.Scene {
       this.pointerTile.x,
       this.pointerTile.y,
       item,
+      this.pointerLocal.x,
+      this.pointerLocal.y,
     );
   }
 
@@ -433,7 +442,23 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    this.worldRenderer.render(this.ghostTile);
+    const lanePreview = this.sim.beltDropLanePreview(
+      this.pointerTile.x,
+      this.pointerTile.y,
+      this.pointerLocal.x,
+      this.pointerLocal.y,
+    );
+    this.worldRenderer.render(
+      this.ghostTile,
+      lanePreview
+        ? {
+            tileX: this.pointerTile.x,
+            tileY: this.pointerTile.y,
+            direction: lanePreview.direction,
+            lane: lanePreview.lane,
+          }
+        : null,
+    );
     this.refreshUi();
   }
 

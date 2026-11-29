@@ -1,5 +1,6 @@
 import type { Simulation } from './Simulation';
 import { insertItem } from './inventory';
+import { tryInsertOntoBelt } from './systems/BeltSystem';
 import { setAssemblerRecipe } from './systems/ProductionSystem';
 import { selectResearch } from './systems/ResearchSystem';
 import { getBuildingAt, placeBuilding } from './world/Placement';
@@ -52,6 +53,19 @@ export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: num
       throw new Error(`Demo: failed belt ${i}`);
     }
   }
+
+  // Side-load feeder from the south → right lane of the eastbound main belt
+  for (let i = 1; i <= 2; i++) {
+    if (!placeBuilding(w, sim.chunks, 'transport-belt', outX + 2, outY + i, 'N')) {
+      throw new Error(`Demo: failed side belt ${i}`);
+    }
+  }
+  // Seed both lanes so left/right are obvious before mining fills more
+  tryInsertOntoBelt(w, outX + 1, outY, 'iron-ore', 0);
+  tryInsertOntoBelt(w, outX + 1, outY, 'copper-ore', 1);
+  tryInsertOntoBelt(w, outX + 2, outY + 2, 'copper-ore', 0);
+  tryInsertOntoBelt(w, outX + 3, outY, 'iron-ore', 0);
+  tryInsertOntoBelt(w, outX + 3, outY, 'copper-ore', 1);
 
   const insX = outX + 5;
   const insY = outY + 1;
@@ -149,7 +163,8 @@ export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: num
   selectResearch(w, 'logistics');
 
   return {
-    focusX: (ironX + labX) / 2,
-    focusY: (ironY + labY) / 2,
+    // Prefer the belt strip so lane clarity is front-and-center for ?demo=1
+    focusX: outX + 2.5,
+    focusY: outY + 0.5,
   };
 }

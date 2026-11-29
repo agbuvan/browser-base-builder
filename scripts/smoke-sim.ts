@@ -2,16 +2,106 @@ import { Simulation } from '../src/simulation/Simulation';
 import { placeBuilding } from '../src/simulation/world/Placement';
 import { insertItem, countItem } from '../src/simulation/inventory';
 import { getBuildingAt } from '../src/simulation/world/Placement';
+import { tryInsertOntoBelt } from '../src/simulation/systems/BeltSystem';
 import { setAssemblerRecipe } from '../src/simulation/systems/ProductionSystem';
 import { selectResearch } from '../src/simulation/systems/ResearchSystem';
+import {
+  laneFromBeltLocal,
+  nearLaneFromApproach,
+  sideLoadLane,
+} from '../src/simulation/world/directions';
 
 /**
  * Phase 1 smelting loop + Phase 2 assembler/power/research loop (no Phaser).
  */
 function main(): void {
+  smokeBeltLanes();
   smokePhase1Smelting();
   smokePhase2Automation();
-  console.log('SMOKE OK: Phase 1 smelting + Phase 2 automation/research');
+  console.log('SMOKE OK: Phase 1 smelting + Phase 2 automation/research + belt lanes');
+}
+
+function smokeBeltLanes(): void {
+  // Local cursor → lane mapping (eastbound: north half = left, south = right)
+  if (laneFromBeltLocal('E', 0.25, 0.25) !== 0) throw new Error('lane local E top');
+  if (laneFromBeltLocal('E', 0.25, 0.75) !== 1) throw new Error('lane local E bot');
+  if (laneFromBeltLocal('N', 0.25, 0.5) !== 0) throw new Error('lane local N left');
+  if (laneFromBeltLocal('N', 0.75, 0.5) !== 1) throw new Error('lane local N right');
+
+  // Near-lane from approach
+  if (nearLaneFromApproach('E', 5, 4, 5, 5) !== 0) {
+    throw new Error('near lane from north of E belt');
+  }
+  if (nearLaneFromApproach('E', 5, 6, 5, 5) !== 1) {
+    throw new Error('near lane from south of E belt');
+  }
+  if (sideLoadLane('N', 'E') !== 1) throw new Error('side-load N→E = right (from south)');
+  if (sideLoadLane('S', 'E') !== 0) throw new Error('side-load S→E = left (from north)');
+
+  const sim = new Simulation(42);
+  const w = sim.world;
+  const bx = 0;
+  const by = 0;
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', bx, by, 'E')) {
+    throw new Error('lane smoke: belt');
+  }
+  if (!tryInsertOntoBelt(w, bx, by, 'iron-ore', 0)) {
+    throw new Error('lane smoke: insert left');
+  }
+  if (!tryInsertOntoBelt(w, bx, by, 'copper-ore', 1)) {
+    throw new Error('lane smoke: insert right');
+  }
+  const belt = w.buildings.get(getBuildingAt(w, bx, by)!)!;
+  if (belt.belt!.lanes[0].items.length !== 1) throw new Error('left lane empty');
+  if (belt.belt!.lanes[1].items.length !== 1) throw new Error('right lane empty');
+  if (belt.belt!.lanes[0].items[0]!.itemType !== 'iron-ore') {
+    throw new Error('left lane wrong item');
+  }
+  if (belt.belt!.lanes[1].items[0]!.itemType !== 'copper-ore') {
+    throw new Error('right lane wrong item');
+  }
+
+  // Hand-drop uses sub-tile local coords on empty belts
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', bx + 1, by, 'E')) {
+    throw new Error('lane smoke: belt2');
+  }
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', bx + 3, by, 'E')) {
+    throw new Error('lane smoke: belt3');
+  }
+  insertItem(w.player.inventory, 'coal', 4);
+  const dropLeft = sim.insertIntoBuilding(bx + 1, by, 'coal', 0.2, 0.2);
+  if (!dropLeft.includes('left')) throw new Error(`hand drop left: ${dropLeft}`);
+  const dropRight = sim.insertIntoBuilding(bx + 3, by, 'coal', 0.2, 0.8);
+  if (!dropRight.includes('right')) throw new Error(`hand drop right: ${dropRight}`);
+  // Strict lane: full preferred lane must not spill
+  tryInsertOntoBelt(w, bx + 1, by, 'iron-ore', 0);
+  insertItem(w.player.inventory, 'coal', 1);
+  const blocked = sim.insertIntoBuilding(bx + 1, by, 'coal', 0.2, 0.2);
+  if (blocked !== 'Belt lane full') {
+    throw new Error(`expected lane full, got: ${blocked}`);
+  }
+
+  // Side-load handoff: northbound feeder into eastbound (isolated x=10 so item stays)
+  const sx = 10;
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', sx, by, 'E')) {
+    throw new Error('lane smoke: main');
+  }
+  if (!placeBuilding(w, sim.chunks, 'transport-belt', sx, by + 1, 'N')) {
+    throw new Error('lane smoke: feeder');
+  }
+  tryInsertOntoBelt(w, sx, by + 1, 'stone', 0);
+  // Enough ticks to cross feeder (~0.5→1.0) and enter main, not leave it
+  for (let i = 0; i < 50; i++) sim.tick();
+  const main = w.buildings.get(getBuildingAt(w, sx, by)!)!;
+  const rightHas = main.belt!.lanes[1].items.some((it) => it.itemType === 'stone');
+  const leftHas = main.belt!.lanes[0].items.some((it) => it.itemType === 'stone');
+  // Feeder from south of E belt → near lane is right (1) via sideLoadLane('N','E')
+  if (!rightHas && !leftHas) throw new Error('side-load never arrived');
+  if (!rightHas) {
+    throw new Error('side-load from south should enter right lane of E belt');
+  }
+
+  console.log('SMOKE OK: belt left/right lanes + hand-drop + side-load');
 }
 
 function smokePhase1Smelting(): void {

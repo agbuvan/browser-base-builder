@@ -1,6 +1,6 @@
 import { BELT_ITEM_SPACING, BELT_SPEEDS, UPS } from '../../data/buildings';
-import type { BeltItem, BeltLane, Building, Direction, WorldState } from '../../types';
-import { directionDelta } from '../world/directions';
+import type { BeltItem, BeltLane, Building, WorldState } from '../../types';
+import { directionDelta, sideLoadLane } from '../world/directions';
 import { tileKey } from '../world/ChunkManager';
 
 function sortLane(lane: BeltLane): void {
@@ -62,14 +62,6 @@ function tryHandoff(
   return true;
 }
 
-function sideLoadLane(fromDir: Direction, ontoDir: Direction): 0 | 1 {
-  // Choose the lane closer to the incoming side
-  if (ontoDir === 'N') return fromDir === 'E' ? 1 : 0;
-  if (ontoDir === 'S') return fromDir === 'E' ? 0 : 1;
-  if (ontoDir === 'E') return fromDir === 'S' ? 1 : 0;
-  return fromDir === 'S' ? 0 : 1;
-}
-
 export function tickBelts(world: WorldState): void {
   for (const building of world.buildings.values()) {
     if (!building.belt) continue;
@@ -114,11 +106,15 @@ export function tryInsertOntoBelt(
   y: number,
   itemType: string,
   preferredLane: 0 | 1 = 0,
+  /** When true, only the preferred lane is tried (hand-drop / preview fidelity). */
+  strictLane = false,
 ): boolean {
   const belt = getBeltAt(world, x, y);
   if (!belt?.belt) return false;
 
-  const lanes: (0 | 1)[] = [preferredLane, preferredLane === 0 ? 1 : 0];
+  const lanes: (0 | 1)[] = strictLane
+    ? [preferredLane]
+    : [preferredLane, preferredLane === 0 ? 1 : 0];
   for (const laneIndex of lanes) {
     const lane = belt.belt.lanes[laneIndex]!;
     if (!canAcceptOnLane(lane, 0.5, BELT_ITEM_SPACING)) continue;
