@@ -19,10 +19,13 @@ npm run build   # production build → dist/
 
 ## Controls
 
+### Desktop
+
 | Input | Action |
 |-------|--------|
 | WASD / Arrows | Pan camera |
 | Scroll wheel | Zoom |
+| Middle mouse drag | Pan camera |
 | 1–5 | Select hotbar (drill, furnace, belt, inserter, chest) |
 | R | Rotate build direction |
 | LMB | Place building (drag for belts) |
@@ -30,6 +33,20 @@ npm run build   # production build → dist/
 | F | Insert coal into hovered burner machine / furnace |
 | G | Insert iron ore into hovered furnace / chest |
 | T | Take item from hovered building output / chest |
+| B / I | Build / Info mode (also via HUD buttons) |
+
+### Touch / mobile
+
+| Input | Action |
+|-------|--------|
+| One-finger drag | Pan camera |
+| Tap | Place (Build mode) or inspect (Info mode) |
+| Long-press + drag | Paint belts |
+| Pinch | Zoom |
+| HUD +/− | Zoom |
+| HUD hotbar | Select building 1–5 |
+| HUD Rot / Coal / Ore / Take | Rotate, insert fuel/ore, take items |
+| HUD Build / Info | Switch tap action |
 
 ## What works (Phase 1)
 

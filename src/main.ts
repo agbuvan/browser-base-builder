@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GameScene } from './scenes/GameScene';
+import './ui/hud.css';
 
 const parent = document.getElementById('app');
 
