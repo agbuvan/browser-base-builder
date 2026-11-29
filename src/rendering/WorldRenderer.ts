@@ -39,6 +39,7 @@ export class WorldRenderer {
   private readonly resourceBlitter: Phaser.GameObjects.Blitter;
   private readonly itemBlitter: Phaser.GameObjects.Blitter;
   private readonly ghostImage: Phaser.GameObjects.Image;
+  private readonly lanePreviewImage: Phaser.GameObjects.Image;
   private readonly wireGfx: Phaser.GameObjects.Graphics;
   private readonly buildingVisuals = new Map<string, BuildingVisual>();
   private lastTerrainKey = '';
@@ -58,6 +59,12 @@ export class WorldRenderer {
       .setOrigin(0, 0)
       .setVisible(false)
       .setAlpha(0.45);
+    this.lanePreviewImage = scene.add
+      .image(0, 0, ATLAS_KEY, 'lane_preview')
+      .setDepth(5.5)
+      .setOrigin(0.5, 0.5)
+      .setVisible(false)
+      .setAlpha(0.85);
 
     this.displayObjects = [
       this.terrainBlitter,
@@ -65,6 +72,7 @@ export class WorldRenderer {
       this.wireGfx,
       this.itemBlitter,
       this.ghostImage,
+      this.lanePreviewImage,
     ];
   }
 
@@ -78,7 +86,15 @@ export class WorldRenderer {
     return [...this.displayObjects, ...extras];
   }
 
-  render(ghostTile: { x: number; y: number } | null): void {
+  render(
+    ghostTile: { x: number; y: number } | null,
+    lanePreview: {
+      tileX: number;
+      tileY: number;
+      direction: Direction;
+      lane: 0 | 1;
+    } | null = null,
+  ): void {
     const cam = this.scene.cameras.main;
     const pad = 2;
     const minX = Math.floor(cam.worldView.x / TILE_SIZE) - pad;
@@ -92,6 +108,7 @@ export class WorldRenderer {
     this.drawPowerWires();
     this.syncBuildings(minX, minY, maxX, maxY);
     this.drawBeltItems(minX, minY, maxX, maxY);
+    this.drawLanePreview(lanePreview);
     this.drawGhost(ghostTile);
   }
 
@@ -402,6 +419,28 @@ export class WorldRenderer {
         }
       }
     }
+  }
+
+  private drawLanePreview(
+    preview: {
+      tileX: number;
+      tileY: number;
+      direction: Direction;
+      lane: 0 | 1;
+    } | null,
+  ): void {
+    if (!preview) {
+      this.lanePreviewImage.setVisible(false);
+      return;
+    }
+    const baseX = preview.tileX * TILE_SIZE + TILE_SIZE / 2;
+    const baseY = preview.tileY * TILE_SIZE + TILE_SIZE / 2;
+    const off = laneWorldOffset(preview.direction, preview.lane, TILE_SIZE);
+    this.lanePreviewImage
+      .setVisible(true)
+      .setPosition(baseX + off.x, baseY + off.y)
+      .setAngle(dirToAngle(preview.direction))
+      .setDisplaySize(TILE_SIZE * 0.9, TILE_SIZE * 0.38);
   }
 
   private drawGhost(ghostTile: { x: number; y: number } | null): void {

@@ -4,10 +4,11 @@ import {
   UPS,
 } from '../../data/buildings';
 import { getItem } from '../../data/items';
-import type { Building, WorldState } from '../../types';
+import type { Building, Direction, WorldState } from '../../types';
 import { canInsert, insertItem, takeOne } from '../inventory';
 import { tileKey } from '../world/ChunkManager';
 import type { ChunkManager } from '../world/ChunkManager';
+import { nearLaneFromApproach } from '../world/directions';
 import { tryInsertOntoBelt } from './BeltSystem';
 
 function refuelDrill(drill: Building): void {
@@ -29,7 +30,9 @@ function tryOutput(world: WorldState, drill: Building, itemId: string): boolean 
   const ox = drill.x + drill.drill.outputOffset.x;
   const oy = drill.y + drill.drill.outputOffset.y;
 
-  if (tryInsertOntoBelt(world, ox, oy, itemId, 0)) return true;
+  // Near lane relative to drill body → belt (Factorio-style side of belt).
+  const lane = nearLaneFromApproach(beltDirOrFallback(world, ox, oy), drill.x, drill.y, ox, oy);
+  if (tryInsertOntoBelt(world, ox, oy, itemId, lane)) return true;
 
   const targetId = world.buildingByTile.get(tileKey(ox, oy));
   if (!targetId) return false;
@@ -50,6 +53,13 @@ function tryOutput(world: WorldState, drill: Building, itemId: string): boolean 
   }
 
   return false;
+}
+
+function beltDirOrFallback(world: WorldState, x: number, y: number): Direction {
+  const id = world.buildingByTile.get(tileKey(x, y));
+  if (!id) return 'E';
+  const b = world.buildings.get(id);
+  return b?.belt?.direction ?? 'E';
 }
 
 export function tickMining(world: WorldState, chunks: ChunkManager): void {

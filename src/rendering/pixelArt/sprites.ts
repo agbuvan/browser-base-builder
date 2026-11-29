@@ -118,35 +118,52 @@ export function paintResource(
 }
 
 /**
- * Yellow transport belt frame. frame scrolls chevrons along travel direction.
- * Drawn facing East; rotate in renderer for N/S/W.
+ * Yellow transport belt frame. Drawn facing East; rotate in renderer for N/S/W.
+ * Two clear channels (left = top when facing E, right = bottom) with a raised
+ * center rail so left vs right lane is obvious at phone scale.
  */
 export function paintBelt(frame: number): Pix {
   const p = new Pix(TILE, TILE);
   p.fill(0, 0, TILE, TILE, P.beltRail);
-  // Side rails
-  p.fill(0, 0, TILE, 4, P.metalDark);
-  p.fill(0, TILE - 4, TILE, TILE, P.metalDark);
-  p.fill(0, 1, TILE, 3, P.metal);
-  p.fill(0, TILE - 3, TILE, TILE - 1, P.metal);
 
-  // Belt surface
-  p.fill(0, 5, TILE, TILE - 5, P.belt);
-  p.dither(0, 5, TILE, TILE - 5, P.beltDark, 0.12, 3);
-  p.dither(0, 5, TILE, TILE - 5, P.beltLite, 0.08, 7);
+  // Outer rails
+  p.fill(0, 0, TILE, 3, P.metalDark);
+  p.fill(0, TILE - 3, TILE, TILE, P.metalDark);
+  p.fill(0, 1, TILE, 2, P.metal);
+  p.fill(0, TILE - 2, TILE, TILE - 1, P.metal);
 
-  // Scrolling chevrons (rightward) — high contrast so motion reads on phone
+  // Left lane channel (north when belt faces east) — slightly lighter trough
+  p.fill(0, 3, TILE, 14, P.beltLite);
+  p.dither(0, 3, TILE, 14, P.belt, 0.18, 3);
+  p.fill(0, 3, TILE, 4, P.metalLite);
+
+  // Right lane channel (south when belt faces east) — darker trough
+  p.fill(0, 18, TILE, 29, P.belt);
+  p.dither(0, 18, TILE, 29, P.beltDark, 0.2, 7);
+  p.fill(0, 28, TILE, 29, P.metal);
+
+  // Raised center divider rail — the visual separator players key off
+  p.fill(0, 14, TILE, 18, P.metalDark);
+  p.fill(0, 15, TILE, 17, P.metal);
+  p.fill(0, 15, TILE, 16, P.metalHi);
+
+  // Scrolling chevrons per lane (rightward) — high contrast on phone
   const shift = frame * 8;
   for (let x = -8; x < TILE + 8; x += 8) {
     const sx = ((x + shift) % 32 + 32) % 32;
-    drawChevron(p, sx, 9, P.beltHi);
-    drawChevron(p, sx, 17, P.outline);
+    drawChevron(p, sx, 6, P.beltHi);
+    drawChevron(p, sx, 21, P.outline);
   }
 
-  // Lane divider
-  p.fill(0, 15, TILE, 17, P.beltDark);
-
   p.rect(0, 0, TILE, TILE, P.outline);
+  return p;
+}
+
+/** Soft highlight for the lane that will receive a hand-drop / preview. */
+export function paintLanePreview(): Pix {
+  const p = new Pix(TILE, Math.floor(TILE / 2) - 1);
+  p.fill(1, 1, TILE - 1, p.h - 1, P.beltHi, 110);
+  p.rect(1, 1, TILE - 1, p.h - 1, P.beltHi, 200);
   return p;
 }
 

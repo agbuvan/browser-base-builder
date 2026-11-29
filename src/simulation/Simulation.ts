@@ -8,7 +8,7 @@ import {
   removeItem,
   takeOne,
 } from './inventory';
-import { tickBelts } from './systems/BeltSystem';
+import { tickBelts, tryInsertOntoBelt } from './systems/BeltSystem';
 import { tickInserters } from './systems/InserterSystem';
 import { tickMining } from './systems/MiningSystem';
 import {
@@ -22,7 +22,7 @@ import {
   tickResearch,
 } from './systems/ResearchSystem';
 import { ChunkManager } from './world/ChunkManager';
-import { rotateClockwise } from './world/directions';
+import { laneFromBeltLocal, rotateClockwise } from './world/directions';
 import { canPlaceBuilding, getBuildingAt, placeBuilding } from './world/Placement';
 import { WorldGenerator } from './world/WorldGenerator';
 
@@ -153,9 +153,9 @@ export class Simulation {
           }
         }
         if (b.belt) {
-          const n =
-            b.belt.lanes[0].items.length + b.belt.lanes[1].items.length;
-          parts.push(`beltItems=${n}`);
+          const left = b.belt.lanes[0].items.length;
+          const right = b.belt.lanes[1].items.length;
+          parts.push(`belt L=${left} R=${right} (${b.belt.direction})`);
         }
         if (b.boiler) {
           parts.push(`steam=${b.boiler.steamBuffer.toFixed(1)}`);
@@ -184,13 +184,34 @@ export class Simulation {
     return parts.join(' | ');
   }
 
-  insertIntoBuilding(tileX: number, tileY: number, itemId: string): string {
+  /**
+   * Hand-insert into a building. For belts, `localX`/`localY` (0..1 within the
+   * tile) pick the visible left/right lane under the cursor.
+   */
+  insertIntoBuilding(
+    tileX: number,
+    tileY: number,
+    itemId: string,
+    localX = 0.5,
+    localY = 0.5,
+  ): string {
     const bid = getBuildingAt(this.world, tileX, tileY);
     if (!bid) return 'No building';
     const b = this.world.buildings.get(bid);
     if (!b) return 'No building';
     if (countItem(this.world.player.inventory, itemId) <= 0) {
       return `No ${itemId} in inventory`;
+    }
+
+    if (b.belt) {
+      const lane = laneFromBeltLocal(b.belt.direction, localX, localY);
+      removeItem(this.world.player.inventory, itemId, 1);
+      if (!tryInsertOntoBelt(this.world, tileX, tileY, itemId, lane, true)) {
+        insertItem(this.world.player.inventory, itemId, 1);
+        return 'Belt lane full';
+      }
+      const side = lane === 0 ? 'left' : 'right';
+      return `Dropped 1 ${itemId} on ${side} lane`;
     }
 
     let targetInv = b.inventory;
@@ -225,6 +246,23 @@ export class Simulation {
       return 'Target full';
     }
     return `Inserted 1 ${itemId}`;
+  }
+
+  /** Predicted hand-drop lane for a belt tile under the cursor (null if not a belt). */
+  beltDropLanePreview(
+    tileX: number,
+    tileY: number,
+    localX: number,
+    localY: number,
+  ): { direction: Direction; lane: 0 | 1 } | null {
+    const bid = getBuildingAt(this.world, tileX, tileY);
+    if (!bid) return null;
+    const b = this.world.buildings.get(bid);
+    if (!b?.belt) return null;
+    return {
+      direction: b.belt.direction,
+      lane: laneFromBeltLocal(b.belt.direction, localX, localY),
+    };
   }
 
   takeFromBuilding(tileX: number, tileY: number): string {
