@@ -1,12 +1,16 @@
 import Phaser from 'phaser';
-import { TILE_SIZE, BURNER_INSERTER_SWING_TICKS } from '../data/buildings';
+import {
+  BUILDINGS,
+  TILE_SIZE,
+  isInserterBuilding,
+  isSplitterBuilding,
+} from '../data/buildings';
 import type { Simulation } from '../simulation/Simulation';
 import {
   laneWorldOffset,
   progressToWorld,
 } from '../simulation/world/directions';
-import { BUILDINGS } from '../data/buildings';
-import type { Building, Direction } from '../types';
+import type { Building, BuildingType, Direction } from '../types';
 import { poleWirePairs } from '../simulation/systems/PowerSystem';
 import { labHasWork } from '../simulation/systems/ResearchSystem';
 import {
@@ -15,9 +19,13 @@ import {
   beltFrameName,
   boilerFrameName,
   drillFrameName,
+  electricDrillFrameName,
   engineFrameName,
   furnaceFrameName,
   labFrameName,
+  splitterFrameName,
+  steelFurnaceFrameName,
+  undergroundFrameName,
   waterFrameName,
 } from './pixelArt/atlas';
 import { variantIndex } from './pixelArt/draw';
@@ -222,7 +230,7 @@ export class WorldRenderer {
 
     const visual: BuildingVisual = { root };
 
-    if (building.type === 'burner-inserter') {
+    if (isInserterBuilding(building.type)) {
       visual.arm = this.scene.add
         .image(0, 0, ATLAS_KEY, 'inserter_arm')
         .setDepth(4)
@@ -240,11 +248,31 @@ export class WorldRenderer {
   private staticFrameFor(building: Building): string {
     switch (building.type) {
       case 'transport-belt':
-        return 'belt_0';
+        return 'belt_yellow_0';
+      case 'fast-transport-belt':
+        return 'belt_red_0';
+      case 'express-transport-belt':
+        return 'belt_blue_0';
+      case 'underground-belt':
+        return 'ug_input_yellow_0';
+      case 'fast-underground-belt':
+        return 'ug_input_red_0';
+      case 'express-underground-belt':
+        return 'ug_input_blue_0';
+      case 'splitter':
+        return 'splitter_yellow_0';
+      case 'fast-splitter':
+        return 'splitter_red_0';
+      case 'express-splitter':
+        return 'splitter_blue_0';
       case 'burner-mining-drill':
         return 'drill_0_0';
+      case 'electric-mining-drill':
+        return 'edrill_0_0';
       case 'stone-furnace':
         return 'furnace_0';
+      case 'steel-furnace':
+        return 'sfurnace_0';
       case 'assembling-machine-1':
         return 'assembler_0_0';
       case 'small-electric-pole':
@@ -257,6 +285,12 @@ export class WorldRenderer {
         return 'lab_0_0';
       case 'burner-inserter':
         return 'inserter_base';
+      case 'inserter':
+        return 'inserter_base_electric';
+      case 'fast-inserter':
+        return 'inserter_base_fast';
+      case 'long-handed-inserter':
+        return 'inserter_base_long';
       case 'wooden-chest':
         return 'chest';
       default:
@@ -277,8 +311,34 @@ export class WorldRenderer {
     visual.root.setVisible(true).setPosition(cx, cy);
 
     switch (building.type) {
-      case 'transport-belt': {
-        visual.root.setTexture(ATLAS_KEY, beltFrameName(tick));
+      case 'transport-belt':
+      case 'fast-transport-belt':
+      case 'express-transport-belt': {
+        visual.root.setTexture(
+          ATLAS_KEY,
+          beltFrameName(tick, building.belt!.tier),
+        );
+        visual.root.setAngle(dirToAngle(building.direction));
+        break;
+      }
+      case 'underground-belt':
+      case 'fast-underground-belt':
+      case 'express-underground-belt': {
+        const ug = building.belt!.underground!;
+        visual.root.setTexture(
+          ATLAS_KEY,
+          undergroundFrameName(tick, building.belt!.tier, ug.kind),
+        );
+        visual.root.setAngle(dirToAngle(building.direction));
+        break;
+      }
+      case 'splitter':
+      case 'fast-splitter':
+      case 'express-splitter': {
+        visual.root.setTexture(
+          ATLAS_KEY,
+          splitterFrameName(tick, building.splitter!.tier),
+        );
         visual.root.setAngle(dirToAngle(building.direction));
         break;
       }
@@ -288,11 +348,27 @@ export class WorldRenderer {
         visual.root.setAngle(dirToAngle(building.direction));
         break;
       }
+      case 'electric-mining-drill': {
+        const sat =
+          this.sim.world.power.satisfactionByBuilding.get(building.id) ?? 0;
+        const active = sat > 0.01 && (building.drill?.miningProgress ?? 0) >= 0;
+        visual.root.setTexture(ATLAS_KEY, electricDrillFrameName(tick, active));
+        visual.root.setAngle(dirToAngle(building.direction));
+        break;
+      }
       case 'stone-furnace': {
         const furnace = building.furnace;
         const lit =
           !!furnace && furnace.progress > 0 && furnace.fuelBuffer > 0;
         visual.root.setTexture(ATLAS_KEY, furnaceFrameName(tick, lit));
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'steel-furnace': {
+        const furnace = building.furnace;
+        const lit =
+          !!furnace && furnace.progress > 0 && furnace.fuelBuffer > 0;
+        visual.root.setTexture(ATLAS_KEY, steelFurnaceFrameName(tick, lit));
         visual.root.setAngle(0);
         break;
       }
@@ -312,7 +388,6 @@ export class WorldRenderer {
       case 'boiler': {
         const lit = (building.boiler?.fuelBuffer ?? 0) > 0.01;
         visual.root.setTexture(ATLAS_KEY, boilerFrameName(tick, lit));
-        // Footprint is fixed 2×3; art faces north–south (no rotate)
         visual.root.setAngle(0);
         break;
       }
@@ -328,14 +403,18 @@ export class WorldRenderer {
         visual.root.setAngle(0);
         break;
       }
-      case 'burner-inserter': {
-        visual.root.setTexture(ATLAS_KEY, 'inserter_base');
+      case 'burner-inserter':
+      case 'inserter':
+      case 'fast-inserter':
+      case 'long-handed-inserter': {
+        visual.root.setTexture(ATLAS_KEY, inserterBaseFrame(building.type));
         visual.root.setAngle(0);
         if (visual.arm && building.inserter) {
           const ang = this.inserterAngleRad(building);
+          const reach =
+            building.type === 'long-handed-inserter' ? 20 : 12;
           visual.arm.setVisible(true).setPosition(cx, cy).setRotation(ang);
           if (visual.held && building.inserter.heldItem) {
-            const reach = 12;
             visual.held
               .setVisible(true)
               .setPosition(cx + Math.cos(ang) * reach, cy + Math.sin(ang) * reach)
@@ -359,7 +438,7 @@ export class WorldRenderer {
 
   private inserterAngleRad(building: Building): number {
     const ins = building.inserter!;
-    const swing = BURNER_INSERTER_SWING_TICKS;
+    const swing = Math.max(1, ins.swingTicks);
     let tPickup = 1;
     if (ins.state === 'swing-to-pickup') {
       tPickup = ins.swingProgress / swing;
@@ -385,7 +464,9 @@ export class WorldRenderer {
   ): void {
     this.itemBlitter.clear();
     for (const building of this.sim.world.buildings.values()) {
-      if (!building.belt) continue;
+      const lanes = building.belt?.lanes ?? building.splitter?.lanes;
+      const dir = building.belt?.direction ?? building.splitter?.direction;
+      if (!lanes || !dir) continue;
       if (
         building.x < minX - 1 ||
         building.y < minY - 1 ||
@@ -394,26 +475,16 @@ export class WorldRenderer {
       ) {
         continue;
       }
+      // Splitter items render from the primary tile center of the footprint
       const baseX = building.x * TILE_SIZE + TILE_SIZE / 2;
       const baseY = building.y * TILE_SIZE + TILE_SIZE / 2;
       for (let lane = 0; lane < 2; lane++) {
-        const laneOff = laneWorldOffset(
-          building.belt.direction,
-          lane as 0 | 1,
-          TILE_SIZE,
-        );
-        for (const item of building.belt.lanes[lane as 0 | 1]!.items) {
+        const laneOff = laneWorldOffset(dir, lane as 0 | 1, TILE_SIZE);
+        for (const item of lanes[lane as 0 | 1]!.items) {
+          const prog = progressToWorld(dir, item.position, TILE_SIZE);
           this.itemBlitter.create(
-            baseX + laneOff.x + progressToWorld(
-              building.belt.direction,
-              item.position,
-              TILE_SIZE,
-            ).x - 6,
-            baseY + laneOff.y + progressToWorld(
-              building.belt.direction,
-              item.position,
-              TILE_SIZE,
-            ).y - 6,
+            baseX + laneOff.x + prog.x - 6,
+            baseY + laneOff.y + prog.y - 6,
             itemFrame(item.itemType),
           );
         }
@@ -454,10 +525,35 @@ export class WorldRenderer {
       return;
     }
     const def = BUILDINGS[type];
+    let width = def.width;
+    let height = def.height;
+    if (isSplitterBuilding(type)) {
+      const dir = this.sim.world.player.buildDirection;
+      if (dir === 'E' || dir === 'W') {
+        width = 1;
+        height = 2;
+      } else {
+        width = 2;
+        height = 1;
+      }
+    }
     this.ghostImage
       .setVisible(true)
       .setPosition(ghostTile.x * TILE_SIZE, ghostTile.y * TILE_SIZE)
-      .setDisplaySize(def.width * TILE_SIZE, def.height * TILE_SIZE);
+      .setDisplaySize(width * TILE_SIZE, height * TILE_SIZE);
+  }
+}
+
+function inserterBaseFrame(type: BuildingType): string {
+  switch (type) {
+    case 'inserter':
+      return 'inserter_base_electric';
+    case 'fast-inserter':
+      return 'inserter_base_fast';
+    case 'long-handed-inserter':
+      return 'inserter_base_long';
+    default:
+      return 'inserter_base';
   }
 }
 

@@ -1,8 +1,5 @@
-import {
-  BURNER_INSERTER_FUEL_PER_SWING,
-  BURNER_INSERTER_SWING_TICKS,
-} from '../../data/buildings';
 import { getItem } from '../../data/items';
+import { isFurnaceBuilding } from '../../data/buildings';
 import type { Building, ItemStack, WorldState } from '../../types';
 import {
   canInsert,
@@ -20,22 +17,31 @@ import {
   removeBeltItem,
   tryInsertOntoBelt,
 } from './BeltSystem';
+import { getSatisfaction } from './PowerSystem';
 
 /** Fractional fuel debt per inserter id (coal units). */
 const fuelDebt = new Map<string, number>();
 
 function hasFuel(inserter: Building): boolean {
+  if (inserter.inserter?.electric) return true;
   if (!inserter.fuelInventory) return false;
   const fuel = findFirstItem(inserter.fuelInventory);
   if (!fuel) return false;
   return !!getItem(fuel.itemId).fuelValue;
 }
 
+function hasPower(world: WorldState, inserter: Building): boolean {
+  if (!inserter.inserter?.electric) return true;
+  return getSatisfaction(world, inserter.id) > 0;
+}
+
 function consumeFuel(inserter: Building): void {
+  if (!inserter.inserter || inserter.inserter.electric) return;
   if (!inserter.fuelInventory) return;
   const fuel = findFirstItem(inserter.fuelInventory);
   if (!fuel) return;
-  const debt = (fuelDebt.get(inserter.id) ?? 0) + BURNER_INSERTER_FUEL_PER_SWING;
+  const debt =
+    (fuelDebt.get(inserter.id) ?? 0) + inserter.inserter.fuelPerSwing;
   if (debt >= 1) {
     takeOne(inserter.fuelInventory, fuel.itemId);
     fuelDebt.set(inserter.id, debt - 1);
@@ -58,15 +64,9 @@ function pickupFromTarget(
   targetX: number,
   targetY: number,
 ): ItemStack | null {
-  if (target.belt) {
-    // Factorio: take from the far/opposite lane relative to the inserter.
-    const far = farLaneFromApproach(
-      target.belt.direction,
-      fromX,
-      fromY,
-      targetX,
-      targetY,
-    );
+  if (target.belt || target.splitter) {
+    const dir = target.belt?.direction ?? target.splitter!.direction;
+    const far = farLaneFromApproach(dir, fromX, fromY, targetX, targetY);
     const found = findBeltItemPreferringLane(target, far);
     if (!found) return null;
     const removed = removeBeltItem(target, found.lane, found.index);
@@ -94,14 +94,9 @@ function dropIntoTarget(
   fromX: number,
   fromY: number,
 ): boolean {
-  if (target.belt) {
-    const lane = nearLaneFromApproach(
-      target.belt.direction,
-      fromX,
-      fromY,
-      tx,
-      ty,
-    );
+  if (target.belt || target.splitter) {
+    const dir = target.belt?.direction ?? target.splitter!.direction;
+    const lane = nearLaneFromApproach(dir, fromX, fromY, tx, ty);
     return tryInsertOntoBelt(world, tx, ty, item.itemId, lane);
   }
 
@@ -111,7 +106,7 @@ function dropIntoTarget(
     return true;
   }
 
-  if (target.type === 'stone-furnace' || target.type === 'boiler') {
+  if (isFurnaceBuilding(target.type) || target.type === 'boiler') {
     const def = getItem(item.itemId);
     if (def.fuelValue && target.fuelInventory) {
       if (!canInsert(target.fuelInventory, item.itemId, item.count)) return false;
@@ -124,7 +119,10 @@ function dropIntoTarget(
     return true;
   }
 
-  if (target.type === 'burner-mining-drill' || target.type === 'burner-inserter') {
+  if (
+    target.type === 'burner-mining-drill' ||
+    target.type === 'burner-inserter'
+  ) {
     if (!target.fuelInventory) return false;
     if (!canInsert(target.fuelInventory, item.itemId, item.count)) return false;
     insertItem(target.fuelInventory, item.itemId, item.count);
@@ -154,14 +152,9 @@ function hasPickup(
   targetY: number,
 ): boolean {
   if (!target) return false;
-  if (target.belt) {
-    const far = farLaneFromApproach(
-      target.belt.direction,
-      fromX,
-      fromY,
-      targetX,
-      targetY,
-    );
+  if (target.belt || target.splitter) {
+    const dir = target.belt?.direction ?? target.splitter!.direction;
+    const far = farLaneFromApproach(dir, fromX, fromY, targetX, targetY);
     return !!findBeltItemPreferringLane(target, far);
   }
   if (target.chest) return !!findFirstItem(target.chest.inventory);
@@ -174,9 +167,8 @@ export function tickInserters(world: WorldState): void {
     if (!building.inserter) continue;
     const ins = building.inserter;
 
-    if (!hasFuel(building) && !ins.heldItem) {
-      continue;
-    }
+    if (!hasFuel(building) && !ins.heldItem) continue;
+    if (!hasPower(world, building) && !ins.heldItem) continue;
 
     const pickupX = building.x + ins.pickupOffset.x;
     const pickupY = building.y + ins.pickupOffset.y;
@@ -184,6 +176,7 @@ export function tickInserters(world: WorldState): void {
     const dropY = building.y + ins.dropOffset.y;
     const pickupTarget = buildingAt(world, pickupX, pickupY);
     const dropTarget = buildingAt(world, dropX, dropY);
+    const swingTicks = ins.swingTicks;
 
     switch (ins.state) {
       case 'idle': {
@@ -192,14 +185,16 @@ export function tickInserters(world: WorldState): void {
         ) {
           break;
         }
-        if (!hasFuel(building)) break;
+        if (!hasFuel(building) || !hasPower(world, building)) break;
         ins.state = 'swing-to-pickup';
         ins.swingProgress = 0;
         break;
       }
       case 'swing-to-pickup': {
+        // Electric inserters stall without power mid-swing
+        if (ins.electric && !hasPower(world, building)) break;
         ins.swingProgress += 1;
-        if (ins.swingProgress < BURNER_INSERTER_SWING_TICKS) break;
+        if (ins.swingProgress < swingTicks) break;
         if (!pickupTarget) {
           ins.state = 'idle';
           ins.swingProgress = 0;
@@ -230,8 +225,9 @@ export function tickInserters(world: WorldState): void {
         break;
       }
       case 'swing-to-drop': {
+        if (ins.electric && !hasPower(world, building)) break;
         ins.swingProgress += 1;
-        if (ins.swingProgress < BURNER_INSERTER_SWING_TICKS) break;
+        if (ins.swingProgress < swingTicks) break;
         if (!ins.heldItem) {
           ins.state = 'idle';
           ins.swingProgress = 0;

@@ -1,8 +1,4 @@
-import {
-  BURNER_DRILL_FUEL_PER_TICK,
-  BURNER_DRILL_MINING_SPEED,
-  UPS,
-} from '../../data/buildings';
+import { UPS, isFurnaceBuilding } from '../../data/buildings';
 import { getItem } from '../../data/items';
 import type { Building, Direction, WorldState } from '../../types';
 import { canInsert, insertItem, takeOne } from '../inventory';
@@ -10,19 +6,29 @@ import { tileKey } from '../world/ChunkManager';
 import type { ChunkManager } from '../world/ChunkManager';
 import { nearLaneFromApproach } from '../world/directions';
 import { tryInsertOntoBelt } from './BeltSystem';
+import { getSatisfaction } from './PowerSystem';
 
 function refuelDrill(drill: Building): void {
   if (!drill.drill || !drill.fuelInventory) return;
+  if (drill.drill.fuelPerTick <= 0) return;
   if (drill.drill.fuelBuffer > 0) return;
   const fuel = takeOne(drill.fuelInventory);
   if (!fuel) return;
   const value = getItem(fuel.itemId).fuelValue;
   if (!value) {
-    // Put non-fuel back
     insertItem(drill.fuelInventory, fuel.itemId, 1);
     return;
   }
   drill.drill.fuelBuffer = value;
+}
+
+function canMine(world: WorldState, drill: Building): boolean {
+  if (!drill.drill) return false;
+  if (drill.drill.fuelPerTick > 0) {
+    return drill.drill.fuelBuffer > 0;
+  }
+  // Electric
+  return getSatisfaction(world, drill.id) > 0;
 }
 
 function tryOutput(world: WorldState, drill: Building, itemId: string): boolean {
@@ -30,8 +36,13 @@ function tryOutput(world: WorldState, drill: Building, itemId: string): boolean 
   const ox = drill.x + drill.drill.outputOffset.x;
   const oy = drill.y + drill.drill.outputOffset.y;
 
-  // Near lane relative to drill body → belt (Factorio-style side of belt).
-  const lane = nearLaneFromApproach(beltDirOrFallback(world, ox, oy), drill.x, drill.y, ox, oy);
+  const lane = nearLaneFromApproach(
+    beltDirOrFallback(world, ox, oy),
+    drill.x,
+    drill.y,
+    ox,
+    oy,
+  );
   if (tryInsertOntoBelt(world, ox, oy, itemId, lane)) return true;
 
   const targetId = world.buildingByTile.get(tileKey(ox, oy));
@@ -45,8 +56,7 @@ function tryOutput(world: WorldState, drill: Building, itemId: string): boolean 
     return true;
   }
 
-  // Furnace input
-  if (target.type === 'stone-furnace') {
+  if (isFurnaceBuilding(target.type)) {
     if (!canInsert(target.inventory, itemId, 1)) return false;
     insertItem(target.inventory, itemId, 1);
     return true;
@@ -59,16 +69,15 @@ function beltDirOrFallback(world: WorldState, x: number, y: number): Direction {
   const id = world.buildingByTile.get(tileKey(x, y));
   if (!id) return 'E';
   const b = world.buildings.get(id);
-  return b?.belt?.direction ?? 'E';
+  return b?.belt?.direction ?? b?.splitter?.direction ?? 'E';
 }
 
 export function tickMining(world: WorldState, chunks: ChunkManager): void {
   for (const building of world.buildings.values()) {
     if (!building.drill) continue;
     refuelDrill(building);
-    if (building.drill.fuelBuffer <= 0) continue;
+    if (!canMine(world, building)) continue;
 
-    // Find richest / any resource under coverage
     let targetTile = null as ReturnType<ChunkManager['getTile']> | null;
     let tx = 0;
     let ty = 0;
@@ -84,15 +93,22 @@ export function tickMining(world: WorldState, chunks: ChunkManager): void {
     }
     if (!targetTile?.resource) continue;
 
-    building.drill.fuelBuffer -= BURNER_DRILL_FUEL_PER_TICK;
-    building.drill.miningProgress += BURNER_DRILL_MINING_SPEED / UPS;
+    const sat =
+      building.drill.fuelPerTick > 0
+        ? 1
+        : getSatisfaction(world, building.id);
+
+    if (building.drill.fuelPerTick > 0) {
+      building.drill.fuelBuffer -= building.drill.fuelPerTick;
+    }
+
+    building.drill.miningProgress +=
+      (building.drill.miningSpeed * sat) / UPS;
 
     if (building.drill.miningProgress < 1) continue;
 
-    // Try to output one ore; only deplete on success
     const oreType = targetTile.resource.type;
     if (!tryOutput(world, building, oreType)) {
-      // Hold progress at 1 until output clears (Factorio-like blocking)
       building.drill.miningProgress = 1;
       continue;
     }

@@ -117,12 +117,44 @@ export function paintResource(
   return p;
 }
 
+type BeltPaintTier = 'yellow' | 'red' | 'blue';
+
+function beltColors(tier: BeltPaintTier): {
+  mid: string;
+  lite: string;
+  dark: string;
+  hi: string;
+} {
+  if (tier === 'red') {
+    return {
+      mid: P.beltRed,
+      lite: P.beltRedLite,
+      dark: P.beltRedDark,
+      hi: P.beltRedHi,
+    };
+  }
+  if (tier === 'blue') {
+    return {
+      mid: P.beltBlue,
+      lite: P.beltBlueLite,
+      dark: P.beltBlueDark,
+      hi: P.beltBlueHi,
+    };
+  }
+  return {
+    mid: P.belt,
+    lite: P.beltLite,
+    dark: P.beltDark,
+    hi: P.beltHi,
+  };
+}
+
 /**
- * Yellow transport belt frame. Drawn facing East; rotate in renderer for N/S/W.
- * Two high-contrast channels + thick dark center rail so empty belts still read
- * as left vs right at phone / video scale.
+ * Transport belt frame (yellow/red/blue). Drawn facing East; rotate in renderer.
+ * High-contrast lanes + thick center rail so empty belts still read L/R on phone.
  */
-export function paintBelt(frame: number): Pix {
+export function paintBelt(frame: number, tier: BeltPaintTier = 'yellow'): Pix {
+  const c = beltColors(tier);
   const p = new Pix(TILE, TILE);
   p.fill(0, 0, TILE, TILE, P.beltRail);
 
@@ -134,14 +166,14 @@ export function paintBelt(frame: number): Pix {
   p.fill(0, 2, TILE, 3, P.metal);
   p.fill(0, TILE - 2, TILE, TILE - 1, P.metal);
 
-  // Left lane (north when facing E) — light yellow trough
-  p.fill(0, 4, TILE, 13, P.beltLite);
-  p.dither(0, 4, TILE, 13, P.beltHi, 0.14, 3);
+  // Left lane (north when facing E) — lighter trough
+  p.fill(0, 4, TILE, 13, c.lite);
+  p.dither(0, 4, TILE, 13, c.hi, 0.14, 3);
   p.fill(0, 4, TILE, 5, P.metalLite);
 
-  // Right lane (south when facing E) — darker amber trough
-  p.fill(0, 19, TILE, 28, P.beltDark);
-  p.dither(0, 19, TILE, 28, P.belt, 0.16, 7);
+  // Right lane (south when facing E) — darker trough
+  p.fill(0, 19, TILE, 28, c.dark);
+  p.dither(0, 19, TILE, 28, c.mid, 0.16, 7);
   p.fill(0, 27, TILE, 28, P.metal);
 
   // Thick raised center divider — empty belts must still show two sides
@@ -149,21 +181,64 @@ export function paintBelt(frame: number): Pix {
   p.fill(0, 13, TILE, 19, P.metalDark);
   p.fill(0, 14, TILE, 18, P.metal);
   p.fill(0, 15, TILE, 17, P.metalHi);
-  // Rivets along the rail
   for (let x = 3; x < TILE; x += 8) {
     p.set(x, 15, P.outline);
     p.set(x, 16, P.metalLite);
   }
 
-  // Scrolling chevrons per lane — kept inside each channel
   const shift = frame * 8;
   for (let x = -8; x < TILE + 8; x += 8) {
     const sx = ((x + shift) % 32 + 32) % 32;
-    drawChevron(p, sx, 5, P.beltHi);
+    drawChevron(p, sx, 5, c.hi);
     drawChevron(p, sx, 21, P.outline);
   }
 
   p.rect(0, 0, TILE, TILE, P.outline);
+  return p;
+}
+
+/** Underground belt mouth — darker tunnel opening on the east face. */
+export function paintUndergroundBelt(
+  frame: number,
+  tier: BeltPaintTier,
+  kind: 'input' | 'output',
+): Pix {
+  const p = paintBelt(frame, tier);
+  // Tunnel hood
+  p.fill(20, 4, 31, 28, P.metalDark);
+  p.fill(22, 6, 30, 26, P.shadow);
+  if (kind === 'input') {
+    p.fill(18, 12, 22, 20, P.metal);
+  } else {
+    p.fill(18, 12, 24, 20, beltColors(tier).lite);
+  }
+  p.rect(20, 4, 31, 28, P.outline);
+  return p;
+}
+
+/** Splitter body facing East (1×2 tiles = 32×64). */
+export function paintSplitter(frame: number, tier: BeltPaintTier): Pix {
+  const c = beltColors(tier);
+  const w = TILE;
+  const h = TILE * 2;
+  const p = new Pix(w, h);
+  p.fill(0, 0, w, h, P.metalDark);
+  p.rect(0, 0, w, h, P.outline);
+  // Two belt-like troughs stacked
+  for (const y0 of [2, TILE + 2]) {
+    p.fill(2, y0, w - 2, y0 + 12, c.lite);
+    p.fill(2, y0 + 14, w - 2, y0 + 26, c.mid);
+    p.fill(2, y0 + 12, w - 2, y0 + 14, P.metal);
+    const shift = frame * 8;
+    for (let x = -8; x < w + 8; x += 8) {
+      const sx = ((x + shift) % 32 + 32) % 32;
+      drawChevron(p, sx, y0 + 4, c.hi);
+      drawChevron(p, sx, y0 + 18, P.outline);
+    }
+  }
+  // Center splitter wedge
+  p.fill(10, TILE - 4, 22, TILE + 4, P.metalLite);
+  p.rect(10, TILE - 4, 22, TILE + 4, P.outline);
   return p;
 }
 
@@ -193,26 +268,21 @@ function drawChevron(p: Pix, x: number, y: number, hex: string): void {
 export function paintDrill(frame: number, active: boolean): Pix {
   const s = TILE * 2;
   const p = new Pix(s, s);
-  // Shadow pad
   p.fill(4, 4, s - 2, s - 2, P.shadow, 90);
 
-  // Body housing
   p.fill(6, 8, 50, 56, P.drillBody);
   p.rect(6, 8, 50, 56, P.outline);
   p.fill(8, 10, 48, 18, P.drillBodyLite);
   p.fill(8, 48, 48, 54, P.metalDark);
 
-  // Fuel hopper (burner look)
   p.fill(10, 20, 24, 36, P.rust);
   p.rect(10, 20, 24, 36, P.outline);
   p.fill(12, 22, 22, 26, P.metalLite);
 
-  // Output chute facing east
   p.fill(46, 26, 60, 38, P.metal);
   p.rect(46, 26, 60, 38, P.outline);
   p.fill(58, 28, 62, 36, P.metalDark);
 
-  // Drill bit / spinner
   const cx = 34;
   const cy = 34;
   p.circle(cx, cy, 12, P.metalDark);
@@ -230,7 +300,6 @@ export function paintDrill(frame: number, active: boolean): Pix {
   }
   p.circle(cx, cy, 3, active ? P.fireMid : P.metalLite);
 
-  // Rivets
   for (const [rx, ry] of [
     [10, 12],
     [44, 12],
@@ -239,6 +308,42 @@ export function paintDrill(frame: number, active: boolean): Pix {
   ]) {
     p.set(rx!, ry!, P.metalHi);
   }
+  return p;
+}
+
+/** Electric mining drill 96×96, facing East. */
+export function paintElectricDrill(frame: number, active: boolean): Pix {
+  const s = TILE * 3;
+  const p = new Pix(s, s);
+  p.fill(6, 6, s - 4, s - 4, P.shadow, 80);
+  p.fill(10, 12, s - 10, s - 10, P.steelBody);
+  p.rect(10, 12, s - 10, s - 10, P.outline);
+  p.fill(14, 16, s - 14, 30, P.steelLite);
+  // Electric panel
+  p.fill(16, 34, 36, 54, P.metalDark);
+  p.rect(16, 34, 36, 54, P.outline);
+  p.fill(20, 38, 32, 42, active ? P.beltBlueHi : P.metal);
+  // Output chute east
+  p.fill(s - 22, 40, s - 2, 56, P.metal);
+  p.rect(s - 22, 40, s - 2, 56, P.outline);
+  const cx = s / 2 + 4;
+  const cy = s / 2 + 4;
+  p.circle(cx, cy, 16, P.metalDark);
+  p.circle(cx, cy, 13, P.metal);
+  const spin = (frame / DRILL_FRAMES) * Math.PI * 2;
+  const len = active ? 14 : 11;
+  for (let i = 0; i < 4; i++) {
+    const a = spin + (i * Math.PI * 2) / 4;
+    line(
+      p,
+      Math.round(cx + Math.cos(a) * 3),
+      Math.round(cy + Math.sin(a) * 3),
+      Math.round(cx + Math.cos(a) * len),
+      Math.round(cy + Math.sin(a) * len),
+      P.drillBit,
+    );
+  }
+  p.circle(cx, cy, 4, active ? P.beltBlueHi : P.metalLite);
   return p;
 }
 
@@ -271,10 +376,8 @@ export function paintFurnace(frame: number): Pix {
   const p = new Pix(s, s);
   p.fill(4, 6, s - 2, s - 2, P.shadow, 80);
 
-  // Brick body
   p.fill(8, 10, 56, 58, P.furnaceBrick);
   p.rect(8, 10, 56, 58, P.outline);
-  // Brick rows
   for (let row = 0; row < 6; row++) {
     const y = 14 + row * 7;
     p.fill(10, y, 54, y + 1, P.furnaceDark);
@@ -285,12 +388,10 @@ export function paintFurnace(frame: number): Pix {
   }
   p.dither(10, 12, 54, 56, P.furnaceBrickLite, 0.1, 4);
 
-  // Chimney
   p.fill(38, 2, 50, 14, P.furnaceDark);
   p.rect(38, 2, 50, 14, P.outline);
   p.fill(40, 4, 48, 8, P.metal);
 
-  // Door / firebox
   p.fill(18, 28, 38, 52, P.furnaceDark);
   p.rect(18, 28, 38, 52, P.outline);
   if (frame === 0) {
@@ -299,29 +400,72 @@ export function paintFurnace(frame: number): Pix {
     p.fill(22, 34, 34, 48, P.fireDeep);
     p.fill(24, 36, 32, 46, frame === 1 ? P.fireMid : P.fireHi);
     p.circle(28, 40, 3, P.fireHi);
-    // Smoke puff
     if (frame === 2) {
       p.circle(44, 2, 3, P.metalLite, 160);
       p.circle(46, 0, 2, P.metal, 120);
     }
   }
 
-  // Top lip
   p.fill(10, 10, 54, 14, P.furnaceBrickLite);
   return p;
 }
 
-/** Inserter base (32×32), facing East (drop to the right). */
-export function paintInserterBase(): Pix {
+/** Steel furnace 64×64 — metal shell, hotter glow. */
+export function paintSteelFurnace(frame: number): Pix {
+  const s = TILE * 2;
+  const p = new Pix(s, s);
+  p.fill(4, 6, s - 2, s - 2, P.shadow, 80);
+  p.fill(8, 10, 56, 58, P.steelBody);
+  p.rect(8, 10, 56, 58, P.outline);
+  p.fill(10, 12, 54, 20, P.steelLite);
+  p.fill(38, 2, 50, 14, P.metalDark);
+  p.rect(38, 2, 50, 14, P.outline);
+  p.fill(18, 28, 38, 52, P.furnaceDark);
+  p.rect(18, 28, 38, 52, P.outline);
+  if (frame === 0) {
+    p.fill(22, 34, 34, 48, P.metalDark);
+  } else {
+    p.fill(22, 34, 34, 48, P.fireDeep);
+    p.fill(24, 36, 32, 46, frame === 1 ? P.fireMid : P.fireHi);
+    p.circle(28, 40, 4, P.fireHi);
+  }
+  // Steel rivets
+  for (const [rx, ry] of [
+    [12, 14],
+    [50, 14],
+    [12, 52],
+    [50, 52],
+  ]) {
+    p.set(rx!, ry!, P.metalHi);
+  }
+  return p;
+}
+
+/** Inserter base (32×32). variant: burner | electric | fast | long */
+export function paintInserterBase(
+  variant: 'burner' | 'electric' | 'fast' | 'long' = 'burner',
+): Pix {
   const p = new Pix(TILE, TILE);
   p.fill(6, 6, 26, 26, P.shadow, 70);
-  p.fill(8, 8, 24, 24, P.metal);
+  const body =
+    variant === 'fast'
+      ? P.beltBlue
+      : variant === 'long'
+        ? P.steelBody
+        : variant === 'electric'
+          ? P.metalLite
+          : P.metal;
+  p.fill(8, 8, 24, 24, body);
   p.rect(8, 8, 24, 24, P.outline);
   p.fill(10, 10, 22, 14, P.metalLite);
-  // Burner box
-  p.fill(11, 16, 21, 22, P.rust);
-  p.rect(11, 16, 21, 22, P.outline);
-  // Pivot
+  if (variant === 'burner') {
+    p.fill(11, 16, 21, 22, P.rust);
+    p.rect(11, 16, 21, 22, P.outline);
+  } else {
+    p.fill(11, 16, 21, 22, P.metalDark);
+    p.rect(11, 16, 21, 22, P.outline);
+    p.fill(13, 18, 19, 20, variant === 'fast' ? P.beltBlueHi : P.beltHi);
+  }
   p.circle(16, 16, 4, P.metalDark);
   p.circle(16, 16, 2, P.inserterJoint);
   return p;
@@ -422,6 +566,17 @@ export function paintItem(kind: string): Pix {
       p.rect(2, 1, 10, 11, P.outline);
       p.fill(4, 3, 8, 5, P.metalHi);
       p.fill(5, 6, 7, 9, P.metalLite);
+      break;
+    case 'logistic-science-pack':
+      p.fill(2, 1, 10, 11, P.scienceGreen);
+      p.rect(2, 1, 10, 11, P.outline);
+      p.fill(4, 3, 8, 5, P.metalHi);
+      p.fill(5, 6, 7, 9, P.metalLite);
+      break;
+    case 'steel-plate':
+      p.fill(1, 3, 11, 9, P.steelLite);
+      p.rect(1, 3, 11, 9, P.metalDark);
+      p.fill(2, 4, 10, 5, P.metalHi);
       break;
     default:
       p.circle(6, 6, 4, P.metalLite);

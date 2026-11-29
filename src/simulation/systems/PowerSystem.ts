@@ -85,7 +85,15 @@ export function tickPower(world: WorldState): void {
   const poles = [...world.buildings.values()].filter((b) => b.pole);
   const electric: Building[] = [];
   for (const b of world.buildings.values()) {
-    if (b.assembler || b.lab || b.steamEngine) electric.push(b);
+    if (
+      b.assembler ||
+      b.lab ||
+      b.steamEngine ||
+      (b.drill && b.powerConsumptionKw) ||
+      (b.inserter?.electric && b.powerConsumptionKw)
+    ) {
+      electric.push(b);
+    }
   }
 
   // Reset engine output
@@ -166,6 +174,16 @@ export function tickPower(world: WorldState): void {
         findFirstItem(b.inventory)
       ) {
         consumptionKw += b.powerConsumptionKw ?? 0;
+      } else if (b.drill && b.powerConsumptionKw) {
+        // Electric drill draws while covering any remaining ore
+        const hasOre = b.drill.coverage.some(() => true);
+        if (hasOre) consumptionKw += b.powerConsumptionKw;
+      } else if (
+        b.inserter?.electric &&
+        b.powerConsumptionKw &&
+        (b.inserter.state !== 'idle' || b.inserter.heldItem)
+      ) {
+        consumptionKw += b.powerConsumptionKw;
       }
     }
 

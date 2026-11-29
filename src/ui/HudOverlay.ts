@@ -10,6 +10,8 @@ export interface HudCallbacks {
   onTake: () => void;
   onRecipe: () => void;
   onResearch: () => void;
+  onSave: () => void;
+  onLoad: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onMode: (mode: TouchToolMode) => void;
@@ -32,9 +34,22 @@ export interface HudState {
 
 const SHORT: Record<string, string> = {
   'burner-mining-drill': 'Drill',
+  'electric-mining-drill': 'E-Drill',
   'stone-furnace': 'Furnace',
+  'steel-furnace': 'Steel F.',
   'transport-belt': 'Belt',
-  'burner-inserter': 'Inserter',
+  'fast-transport-belt': 'Red belt',
+  'express-transport-belt': 'Blue belt',
+  'underground-belt': 'U-Belt',
+  'fast-underground-belt': 'Red U',
+  'express-underground-belt': 'Blue U',
+  splitter: 'Splitter',
+  'fast-splitter': 'Fast split',
+  'express-splitter': 'Exp split',
+  'burner-inserter': 'B-Ins',
+  inserter: 'Inserter',
+  'fast-inserter': 'Fast ins',
+  'long-handed-inserter': 'Long ins',
   'wooden-chest': 'Chest',
   'assembling-machine-1': 'Assembler',
   'small-electric-pole': 'Pole',
@@ -82,14 +97,16 @@ export class HudOverlay {
           <button type="button" class="hud-btn hud-btn--wide" data-action="take">Take</button>
           <button type="button" class="hud-btn hud-btn--wide" data-action="recipe">Recipe</button>
           <button type="button" class="hud-btn hud-btn--wide" data-action="research">Tech</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="save">Save</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="load">Load</button>
         </div>
         <div class="hud-hotbar" data-role="hotbar"></div>
         <div class="hud-panel hud-inv" data-role="inv"></div>
         <div class="hud-panel hud-hint hud-hint--desktop" data-role="hint-desktop">
-          WASD pan · 1–0 hotbar · R rotate · C recipe · N research · LMB place · RMB inspect · F coal · G ore · T take
+          WASD pan · 1–0 hotbar · R rotate · C recipe · N research · K save · L load · LMB place · RMB inspect · F coal · G ore · T take
         </div>
         <div class="hud-panel hud-hint hud-hint--touch" data-role="hint-touch">
-          Drag pan · tap build/info · Recipe/Tech buttons · pinch or +/− zoom
+          Drag pan · tap build/info · Recipe/Tech/Save/Load · pinch or +/− zoom
         </div>
       </div>
     `;
@@ -128,6 +145,8 @@ export class HudOverlay {
     bind('take', callbacks.onTake);
     bind('recipe', callbacks.onRecipe);
     bind('research', callbacks.onResearch);
+    bind('save', callbacks.onSave);
+    bind('load', callbacks.onLoad);
     bind('mode-build', () => callbacks.onMode('build'));
     bind('mode-inspect', () => callbacks.onMode('inspect'));
 

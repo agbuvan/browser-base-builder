@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, UPS, hotbarForTechs } from '../data/buildings';
+import { CHUNK_SIZE, UPS, hotbarForTechs, isFurnaceBuilding } from '../data/buildings';
 import { STARTING_UNLOCKED_TECHS } from '../data/technologies';
 import type { BuildingType, Direction, WorldState } from '../types';
 import {
@@ -8,6 +8,12 @@ import {
   removeItem,
   takeOne,
 } from './inventory';
+import {
+  deserializeWorld,
+  loadFromLocalStorage,
+  saveToLocalStorage,
+  serializeWorld,
+} from './saveLoad';
 import { tickBelts, tryInsertOntoBelt } from './systems/BeltSystem';
 import { tickInserters } from './systems/InserterSystem';
 import { tickMining } from './systems/MiningSystem';
@@ -29,23 +35,37 @@ import { WorldGenerator } from './world/WorldGenerator';
 const TICK_MS = 1000 / UPS;
 
 export class Simulation {
-  readonly world: WorldState;
+  world: WorldState;
   readonly chunks: ChunkManager;
   private accumulator = 0;
 
-  constructor(seed = 42) {
-    const generator = new WorldGenerator(seed);
+  constructor(seed = 42, existing?: WorldState) {
+    const generator = new WorldGenerator(existing?.seed ?? seed);
     this.chunks = new ChunkManager(generator);
-    this.world = createInitialWorld(seed);
-    this.chunks.ensureArea(
-      this.world,
-      -CHUNK_SIZE,
-      -CHUNK_SIZE,
-      CHUNK_SIZE,
-      CHUNK_SIZE,
-    );
-    giveStarterItems(this.world);
+    if (existing) {
+      this.world = existing;
+    } else {
+      this.world = createInitialWorld(seed);
+      this.chunks.ensureArea(
+        this.world,
+        -CHUNK_SIZE,
+        -CHUNK_SIZE,
+        CHUNK_SIZE,
+        CHUNK_SIZE,
+      );
+      giveStarterItems(this.world);
+    }
     this.refreshHotbar();
+  }
+
+  static fromSaveJson(json: string): Simulation {
+    return new Simulation(42, deserializeWorld(json));
+  }
+
+  static tryLoadLocal(fallbackSeed = 42): Simulation {
+    const loaded = loadFromLocalStorage();
+    if (loaded) return new Simulation(fallbackSeed, loaded);
+    return new Simulation(fallbackSeed);
   }
 
   /** Frame-rate independent fixed tick stepping. */
@@ -63,7 +83,6 @@ export class Simulation {
     tickMining(this.world, this.chunks);
     tickBelts(this.world);
     tickInserters(this.world);
-    // Power before production/research so satisfaction applies this tick
     tickPower(this.world);
     tickProduction(this.world);
     tickResearch(this.world);
@@ -101,7 +120,16 @@ export class Simulation {
   tryPlaceAt(tileX: number, tileY: number): boolean {
     const type = this.selectedBuilding();
     if (!type) return false;
-    if (!canPlaceBuilding(this.world, this.chunks, type, tileX, tileY)) {
+    if (
+      !canPlaceBuilding(
+        this.world,
+        this.chunks,
+        type,
+        tileX,
+        tileY,
+        this.world.player.buildDirection,
+      )
+    ) {
       return false;
     }
     if (countItem(this.world.player.inventory, type) <= 0) return false;
@@ -133,7 +161,12 @@ export class Simulation {
         parts.push(b.type);
         if (b.drill) {
           parts.push(`mine=${b.drill.miningProgress.toFixed(2)}`);
-          parts.push(`fuelBuf=${b.drill.fuelBuffer.toFixed(2)}`);
+          if (b.drill.fuelPerTick > 0) {
+            parts.push(`fuelBuf=${b.drill.fuelBuffer.toFixed(2)}`);
+          } else {
+            const sat = this.world.power.satisfactionByBuilding.get(b.id);
+            if (sat !== undefined) parts.push(`pwr=${(sat * 100).toFixed(0)}%`);
+          }
         }
         if (b.furnace) {
           parts.push(`smelt=${b.furnace.progress.toFixed(2)}`);
@@ -155,7 +188,19 @@ export class Simulation {
         if (b.belt) {
           const left = b.belt.lanes[0].items.length;
           const right = b.belt.lanes[1].items.length;
-          parts.push(`belt L=${left} R=${right} (${b.belt.direction})`);
+          parts.push(`belt ${b.belt.tier} L=${left} R=${right} (${b.belt.direction})`);
+          if (b.belt.underground) {
+            parts.push(
+              `ug=${b.belt.underground.kind}${b.belt.underground.pairId ? ' paired' : ' open'}`,
+            );
+          }
+        }
+        if (b.splitter) {
+          const left = b.splitter.lanes[0].items.length;
+          const right = b.splitter.lanes[1].items.length;
+          parts.push(
+            `splitter ${b.splitter.tier} L=${left} R=${right} (${b.splitter.direction})`,
+          );
         }
         if (b.boiler) {
           parts.push(`steam=${b.boiler.steamBuffer.toFixed(1)}`);
@@ -203,8 +248,9 @@ export class Simulation {
       return `No ${itemId} in inventory`;
     }
 
-    if (b.belt) {
-      const lane = laneFromBeltLocal(b.belt.direction, localX, localY);
+    if (b.belt || b.splitter) {
+      const dir = b.belt?.direction ?? b.splitter!.direction;
+      const lane = laneFromBeltLocal(dir, localX, localY);
       removeItem(this.world.player.inventory, itemId, 1);
       if (!tryInsertOntoBelt(this.world, tileX, tileY, itemId, lane, true)) {
         insertItem(this.world.player.inventory, itemId, 1);
@@ -220,13 +266,13 @@ export class Simulation {
       b.fuelInventory &&
       (b.type === 'burner-mining-drill' ||
         b.type === 'burner-inserter' ||
-        b.type === 'stone-furnace' ||
+        isFurnaceBuilding(b.type) ||
         b.type === 'boiler')
     ) {
       targetInv = b.fuelInventory;
     } else if (b.chest) {
       targetInv = b.chest.inventory;
-    } else if (b.type === 'stone-furnace' && itemId !== 'coal') {
+    } else if (isFurnaceBuilding(b.type) && itemId !== 'coal') {
       targetInv = b.inventory;
     } else if (
       b.fuelInventory &&
@@ -258,11 +304,20 @@ export class Simulation {
     const bid = getBuildingAt(this.world, tileX, tileY);
     if (!bid) return null;
     const b = this.world.buildings.get(bid);
-    if (!b?.belt) return null;
-    return {
-      direction: b.belt.direction,
-      lane: laneFromBeltLocal(b.belt.direction, localX, localY),
-    };
+    if (!b) return null;
+    if (b.belt) {
+      return {
+        direction: b.belt.direction,
+        lane: laneFromBeltLocal(b.belt.direction, localX, localY),
+      };
+    }
+    if (b.splitter) {
+      return {
+        direction: b.splitter.direction,
+        lane: laneFromBeltLocal(b.splitter.direction, localX, localY),
+      };
+    }
+    return null;
   }
 
   takeFromBuilding(tileX: number, tileY: number): string {
@@ -321,6 +376,19 @@ export class Simulation {
       )
       .join(' · ');
   }
+
+  save(): string {
+    return saveToLocalStorage(this.world);
+  }
+
+  saveJson(): string {
+    return serializeWorld(this.world);
+  }
+
+  loadJson(json: string): void {
+    this.world = deserializeWorld(json);
+    this.refreshHotbar();
+  }
 }
 
 function createInitialWorld(seed: number): WorldState {
@@ -335,7 +403,7 @@ function createInitialWorld(seed: number): WorldState {
     player: {
       x: 0,
       y: 0,
-      inventory: createInventory(40),
+      inventory: createInventory(60),
       hotbar: [],
       selectedHotbarIndex: 0,
       buildDirection: 'E' as Direction,
@@ -354,9 +422,22 @@ function createInitialWorld(seed: number): WorldState {
 
 function giveStarterItems(world: WorldState): void {
   insertItem(world.player.inventory, 'burner-mining-drill', 10);
+  insertItem(world.player.inventory, 'electric-mining-drill', 4);
   insertItem(world.player.inventory, 'stone-furnace', 10);
+  insertItem(world.player.inventory, 'steel-furnace', 4);
   insertItem(world.player.inventory, 'transport-belt', 200);
+  insertItem(world.player.inventory, 'fast-transport-belt', 50);
+  insertItem(world.player.inventory, 'express-transport-belt', 50);
+  insertItem(world.player.inventory, 'underground-belt', 40);
+  insertItem(world.player.inventory, 'fast-underground-belt', 20);
+  insertItem(world.player.inventory, 'express-underground-belt', 20);
+  insertItem(world.player.inventory, 'splitter', 20);
+  insertItem(world.player.inventory, 'fast-splitter', 10);
+  insertItem(world.player.inventory, 'express-splitter', 10);
   insertItem(world.player.inventory, 'burner-inserter', 30);
+  insertItem(world.player.inventory, 'inserter', 20);
+  insertItem(world.player.inventory, 'fast-inserter', 10);
+  insertItem(world.player.inventory, 'long-handed-inserter', 10);
   insertItem(world.player.inventory, 'wooden-chest', 20);
   insertItem(world.player.inventory, 'assembling-machine-1', 10);
   insertItem(world.player.inventory, 'small-electric-pole', 40);

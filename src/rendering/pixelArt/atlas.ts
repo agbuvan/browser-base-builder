@@ -16,6 +16,7 @@ import {
   paintChest,
   paintDirt,
   paintDrill,
+  paintElectricDrill,
   paintFurnace,
   paintGhost,
   paintGrass,
@@ -26,10 +27,14 @@ import {
   paintLanePreview,
   paintPole,
   paintResource,
+  paintSplitter,
   paintSteamEngine,
+  paintSteelFurnace,
+  paintUndergroundBelt,
   paintWater,
 } from './sprites';
 import type { Pix } from './draw';
+import type { BeltTier } from '../../types';
 
 export const ATLAS_KEY = 'factory-atlas';
 
@@ -59,8 +64,22 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
       frames.push({ name: `res_${kind}_${d}`, pix: paintResource(kind, d) });
     }
   }
-  for (let f = 0; f < BELT_FRAMES; f++) {
-    frames.push({ name: `belt_${f}`, pix: paintBelt(f) });
+  for (const tier of ['yellow', 'red', 'blue'] as const) {
+    for (let f = 0; f < BELT_FRAMES; f++) {
+      frames.push({ name: `belt_${tier}_${f}`, pix: paintBelt(f, tier) });
+      frames.push({
+        name: `ug_input_${tier}_${f}`,
+        pix: paintUndergroundBelt(f, tier, 'input'),
+      });
+      frames.push({
+        name: `ug_output_${tier}_${f}`,
+        pix: paintUndergroundBelt(f, tier, 'output'),
+      });
+      frames.push({
+        name: `splitter_${tier}_${f}`,
+        pix: paintSplitter(f, tier),
+      });
+    }
   }
   for (const active of [0, 1] as const) {
     for (let f = 0; f < DRILL_FRAMES; f++) {
@@ -68,10 +87,15 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
         name: `drill_${active}_${f}`,
         pix: paintDrill(f, active === 1),
       });
+      frames.push({
+        name: `edrill_${active}_${f}`,
+        pix: paintElectricDrill(f, active === 1),
+      });
     }
   }
   for (let f = 0; f < FURNACE_FRAMES; f++) {
     frames.push({ name: `furnace_${f}`, pix: paintFurnace(f) });
+    frames.push({ name: `sfurnace_${f}`, pix: paintSteelFurnace(f) });
   }
   for (const active of [0, 1] as const) {
     for (let f = 0; f < ASSEMBLER_FRAMES; f++) {
@@ -106,7 +130,13 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
       });
     }
   }
-  frames.push({ name: 'inserter_base', pix: paintInserterBase() });
+  frames.push({ name: 'inserter_base', pix: paintInserterBase('burner') });
+  frames.push({
+    name: 'inserter_base_electric',
+    pix: paintInserterBase('electric'),
+  });
+  frames.push({ name: 'inserter_base_fast', pix: paintInserterBase('fast') });
+  frames.push({ name: 'inserter_base_long', pix: paintInserterBase('long') });
   frames.push({ name: 'inserter_arm', pix: paintInserterArm() });
   frames.push({ name: 'chest', pix: paintChest() });
   for (const item of [
@@ -116,17 +146,18 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
     'stone',
     'iron-plate',
     'copper-plate',
+    'steel-plate',
     'iron-gear-wheel',
     'copper-cable',
     'electronic-circuit',
     'automation-science-pack',
+    'logistic-science-pack',
   ]) {
     frames.push({ name: `item_${item}`, pix: paintItem(item) });
   }
   frames.push({ name: 'ghost', pix: paintGhost() });
   frames.push({ name: 'lane_preview', pix: paintLanePreview() });
 
-  // Pack into a grid: cell size = max frame (96 for 3×3 buildings)
   const cell = TILE * 3;
   const cols = 8;
   const rows = Math.ceil(frames.length / cols);
@@ -155,8 +186,20 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
   void ITEM;
 }
 
-export function beltFrameName(tick: number): string {
-  return `belt_${Math.floor(tick / 2) % BELT_FRAMES}`;
+export function beltFrameName(tick: number, tier: BeltTier = 'yellow'): string {
+  return `belt_${tier}_${Math.floor(tick / 2) % BELT_FRAMES}`;
+}
+
+export function undergroundFrameName(
+  tick: number,
+  tier: BeltTier,
+  kind: 'input' | 'output',
+): string {
+  return `ug_${kind}_${tier}_${Math.floor(tick / 2) % BELT_FRAMES}`;
+}
+
+export function splitterFrameName(tick: number, tier: BeltTier): string {
+  return `splitter_${tier}_${Math.floor(tick / 2) % BELT_FRAMES}`;
 }
 
 export function waterFrameName(tick: number): string {
@@ -169,9 +212,20 @@ export function drillFrameName(tick: number, active: boolean): string {
   return `drill_${a}_${f}`;
 }
 
+export function electricDrillFrameName(tick: number, active: boolean): string {
+  const a = active ? 1 : 0;
+  const f = active ? Math.floor(tick / 3) % DRILL_FRAMES : 0;
+  return `edrill_${a}_${f}`;
+}
+
 export function furnaceFrameName(tick: number, active: boolean): string {
   if (!active) return 'furnace_0';
   return `furnace_${1 + (Math.floor(tick / 8) % (FURNACE_FRAMES - 1))}`;
+}
+
+export function steelFurnaceFrameName(tick: number, active: boolean): string {
+  if (!active) return 'sfurnace_0';
+  return `sfurnace_${1 + (Math.floor(tick / 8) % (FURNACE_FRAMES - 1))}`;
 }
 
 export function assemblerFrameName(tick: number, active: boolean): string {

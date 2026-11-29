@@ -9,9 +9,22 @@ export type BeltTier = 'yellow' | 'red' | 'blue';
 export type BuildingType =
   | 'wooden-chest'
   | 'burner-mining-drill'
+  | 'electric-mining-drill'
   | 'stone-furnace'
+  | 'steel-furnace'
   | 'transport-belt'
+  | 'fast-transport-belt'
+  | 'express-transport-belt'
+  | 'underground-belt'
+  | 'fast-underground-belt'
+  | 'express-underground-belt'
+  | 'splitter'
+  | 'fast-splitter'
+  | 'express-splitter'
   | 'burner-inserter'
+  | 'inserter'
+  | 'fast-inserter'
+  | 'long-handed-inserter'
   | 'assembling-machine-1'
   | 'small-electric-pole'
   | 'boiler'
@@ -54,10 +67,25 @@ export interface BeltLane {
   items: BeltItem[];
 }
 
+export interface UndergroundBeltData {
+  kind: 'input' | 'output';
+  pairId: string | null;
+  maxDistance: number;
+}
+
 export interface BeltComponent {
   direction: Direction;
   tier: BeltTier;
   lanes: [BeltLane, BeltLane];
+  underground?: UndergroundBeltData;
+}
+
+export interface SplitterComponent {
+  direction: Direction;
+  tier: BeltTier;
+  lanes: [BeltLane, BeltLane];
+  /** Next output side (0 = primary/left, 1 = secondary/right) per lane. */
+  nextOutput: [0 | 1, 0 | 1];
 }
 
 export interface DrillComponent {
@@ -65,6 +93,9 @@ export interface DrillComponent {
   outputOffset: { x: number; y: number };
   miningProgress: number;
   fuelBuffer: number;
+  miningSpeed: number;
+  /** Fuel joules burned per tick while mining (0 for electric). */
+  fuelPerTick: number;
 }
 
 export interface FurnaceComponent {
@@ -87,6 +118,10 @@ export interface InserterComponent {
   heldItem: ItemStack | null;
   pickupOffset: { x: number; y: number };
   dropOffset: { x: number; y: number };
+  swingTicks: number;
+  /** Burner fuel per completed pickup; 0 for electric. */
+  fuelPerSwing: number;
+  electric: boolean;
 }
 
 export interface ChestComponent {
@@ -109,7 +144,7 @@ export interface SteamEngineComponent {
 }
 
 export interface LabComponent {
-  /** Fractional progress toward consuming one science pack unit. */
+  /** Fractional progress toward consuming one science unit. */
   progress: number;
 }
 
@@ -125,6 +160,7 @@ export interface Building {
   fuelInventory: Inventory | null;
   outputInventory: Inventory | null;
   belt?: BeltComponent;
+  splitter?: SplitterComponent;
   drill?: DrillComponent;
   furnace?: FurnaceComponent;
   assembler?: AssemblerComponent;
@@ -152,7 +188,7 @@ export interface PlayerState {
 export interface ResearchState {
   /** Currently researching tech id, or null. */
   currentTechId: string | null;
-  /** Science packs consumed toward current tech. */
+  /** Science units completed toward current tech. */
   progress: number;
   unlocked: string[];
 }
@@ -217,15 +253,24 @@ export interface BuildingDefinition {
   craftingSpeed?: number;
   /** Tech required before this building appears in the hotbar. */
   requiredTech?: string;
+  /** Underground / splitter belt tier. */
+  beltTier?: BeltTier;
+}
+
+export interface ScienceIngredient {
+  item: string;
+  amount: number;
 }
 
 export interface TechnologyDefinition {
   id: string;
   name: string;
-  /** Automation science packs required. */
-  sciencePacks: number;
-  /** Seconds of lab work per pack (Factorio-ish unit). */
-  packTime: number;
+  /** Ingredients consumed per research unit (Factorio-style). */
+  unitIngredients: ScienceIngredient[];
+  /** Number of research units required. */
+  unitCount: number;
+  /** Seconds of lab work per unit. */
+  unitTime: number;
   unlocksRecipes: string[];
   unlocksBuildings: BuildingType[];
   prerequisites: string[];

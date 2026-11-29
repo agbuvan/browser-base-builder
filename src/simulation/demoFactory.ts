@@ -2,15 +2,22 @@ import type { Simulation } from './Simulation';
 import { insertItem } from './inventory';
 import { tryInsertOntoBelt } from './systems/BeltSystem';
 import { setAssemblerRecipe } from './systems/ProductionSystem';
-import { selectResearch } from './systems/ResearchSystem';
+import {
+  completeResearch,
+  selectResearch,
+} from './systems/ResearchSystem';
 import { getBuildingAt, placeBuilding } from './world/Placement';
 
 /**
- * Places a Phase 2 demo: smelting line + power + assembler (gears) + science + lab.
+ * Places a Phase 2–3 demo: smelting line + power + science + red/underground/splitter.
  * Uses the same placement APIs as gameplay — no simulation rule changes.
  */
 export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: number } {
   const w = sim.world;
+  // Unlock Phase 3 logistics buildings for the visual demo
+  completeResearch(w, 'logistics');
+  completeResearch(w, 'logistics-2');
+  sim.refreshHotbar();
 
   let ironX = 0;
   let ironY = 0;
@@ -160,11 +167,36 @@ export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: num
   }
   const lab = w.buildings.get(getBuildingAt(w, labX, labY)!)!;
   insertItem(lab.inventory, 'automation-science-pack', 30);
-  selectResearch(w, 'logistics');
+  insertItem(lab.inventory, 'logistic-science-pack', 20);
+  selectResearch(w, 'logistics-3');
+
+  // --- Phase 3 logistics strip north of the mining line ---
+  const p3y = outY - 4;
+  if (!placeBuilding(w, sim.chunks, 'fast-transport-belt', outX, p3y, 'E')) {
+    throw new Error('Demo: failed red belt');
+  }
+  if (!placeBuilding(w, sim.chunks, 'underground-belt', outX + 1, p3y, 'E')) {
+    throw new Error('Demo: failed ug entrance');
+  }
+  if (!placeBuilding(w, sim.chunks, 'underground-belt', outX + 4, p3y, 'E')) {
+    throw new Error('Demo: failed ug exit');
+  }
+  if (!placeBuilding(w, sim.chunks, 'splitter', outX + 5, p3y, 'E')) {
+    throw new Error('Demo: failed splitter');
+  }
+  if (!placeBuilding(w, sim.chunks, 'fast-transport-belt', outX + 6, p3y, 'E')) {
+    throw new Error('Demo: failed splitter out0');
+  }
+  if (!placeBuilding(w, sim.chunks, 'fast-transport-belt', outX + 6, p3y + 1, 'E')) {
+    throw new Error('Demo: failed splitter out1');
+  }
+  tryInsertOntoBelt(w, outX, p3y, 'iron-ore', 0);
+  tryInsertOntoBelt(w, outX, p3y, 'copper-ore', 1);
+  tryInsertOntoBelt(w, outX, p3y, 'coal', 0);
 
   return {
-    // Prefer the belt strip so lane clarity is front-and-center for ?demo=1
-    focusX: outX + 2.5,
-    focusY: outY + 0.5,
+    // Prefer the Phase 3 logistics strip (red / underground / splitter)
+    focusX: outX + 3.5,
+    focusY: p3y + 0.5,
   };
 }
