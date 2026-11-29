@@ -231,7 +231,11 @@ export class GameScene extends Phaser.Scene {
       ].join('\n'),
     );
 
-    this.statusText.setText(this.lastStatus);
+    if (this.lastStatus) {
+      this.statusText.setText(this.lastStatus).setVisible(true);
+    } else {
+      this.statusText.setVisible(false);
+    }
     this.helpText.setY(this.scale.height - 120);
   }
 }
