@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { TILE_SIZE } from '../data/buildings';
 import { inventorySummary } from '../simulation/inventory';
+import { placeDemoFactory } from '../simulation/demoFactory';
 import { Simulation } from '../simulation/Simulation';
 import { WorldRenderer } from '../rendering/WorldRenderer';
+import { generateFactoryAtlas } from '../rendering/pixelArt/atlas';
 import { HudOverlay, type TouchToolMode } from '../ui/HudOverlay';
 
 const MIN_ZOOM = 0.5;
@@ -51,12 +53,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    generateFactoryAtlas(this);
     this.sim = new Simulation(42);
     this.worldRenderer = new WorldRenderer(this, this.sim);
 
-    this.cameras.main.setBackgroundColor('#1a1a1a');
+    this.cameras.main.setBackgroundColor('#1a2a18');
     this.cameras.main.centerOn(TILE_SIZE / 2, TILE_SIZE / 2);
     this.cameras.main.setZoom(1.25);
+
+    // Visual demo line for screenshots / art review: /?demo=1
+    if (new URLSearchParams(window.location.search).has('demo')) {
+      const focus = placeDemoFactory(this.sim);
+      // Short warmup: items on belts + lit furnace, without burning through demo fuel
+      for (let i = 0; i < 60 * 12; i++) this.sim.tick();
+      this.cameras.main.centerOn(
+        (focus.focusX + 1) * TILE_SIZE,
+        (focus.focusY + 0.75) * TILE_SIZE,
+      );
+      this.cameras.main.setZoom(0.95);
+      this.lastStatus = 'Demo factory placed (pixel art preview)';
+    }
 
     this.toolMode = 'build';
 

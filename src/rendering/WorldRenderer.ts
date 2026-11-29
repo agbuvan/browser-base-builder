@@ -1,33 +1,72 @@
 import Phaser from 'phaser';
-import { TILE_SIZE } from '../data/buildings';
+import { TILE_SIZE, BURNER_INSERTER_SWING_TICKS } from '../data/buildings';
 import type { Simulation } from '../simulation/Simulation';
-import { COLORS, itemColor } from './colors';
 import {
   laneWorldOffset,
   progressToWorld,
 } from '../simulation/world/directions';
 import { BUILDINGS } from '../data/buildings';
+import type { Building, Direction } from '../types';
+import {
+  ATLAS_KEY,
+  beltFrameName,
+  drillFrameName,
+  furnaceFrameName,
+  waterFrameName,
+} from './pixelArt/atlas';
+import { variantIndex } from './pixelArt/draw';
 
+interface BuildingVisual {
+  root: Phaser.GameObjects.Image;
+  arm?: Phaser.GameObjects.Image;
+  held?: Phaser.GameObjects.Image;
+}
+
+/**
+ * Sprite/atlas renderer — simulation stays pure; this only reads world state.
+ * Terrain + belt items use Blitters; buildings use pooled Images for animation.
+ */
 export class WorldRenderer {
   private readonly scene: Phaser.Scene;
   private readonly sim: Simulation;
-  private readonly tileGfx: Phaser.GameObjects.Graphics;
-  private readonly buildingGfx: Phaser.GameObjects.Graphics;
-  private readonly itemGfx: Phaser.GameObjects.Graphics;
-  private readonly ghostGfx: Phaser.GameObjects.Graphics;
-  private lastCamKey = '';
+  private readonly terrainBlitter: Phaser.GameObjects.Blitter;
+  private readonly resourceBlitter: Phaser.GameObjects.Blitter;
+  private readonly itemBlitter: Phaser.GameObjects.Blitter;
+  private readonly ghostImage: Phaser.GameObjects.Image;
+  private readonly buildingVisuals = new Map<string, BuildingVisual>();
+  private lastTerrainKey = '';
+  private readonly displayObjects: Phaser.GameObjects.GameObject[];
 
   constructor(scene: Phaser.Scene, sim: Simulation) {
     this.scene = scene;
     this.sim = sim;
-    this.tileGfx = scene.add.graphics().setDepth(0);
-    this.buildingGfx = scene.add.graphics().setDepth(2);
-    this.itemGfx = scene.add.graphics().setDepth(3);
-    this.ghostGfx = scene.add.graphics().setDepth(4);
+
+    this.terrainBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(0);
+    this.resourceBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(1);
+    this.itemBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(5);
+    this.ghostImage = scene.add
+      .image(0, 0, ATLAS_KEY, 'ghost')
+      .setDepth(6)
+      .setOrigin(0, 0)
+      .setVisible(false)
+      .setAlpha(0.45);
+
+    this.displayObjects = [
+      this.terrainBlitter,
+      this.resourceBlitter,
+      this.itemBlitter,
+      this.ghostImage,
+    ];
   }
 
   displayList(): Phaser.GameObjects.GameObject[] {
-    return [this.tileGfx, this.buildingGfx, this.itemGfx, this.ghostGfx];
+    const extras: Phaser.GameObjects.GameObject[] = [];
+    for (const v of this.buildingVisuals.values()) {
+      extras.push(v.root);
+      if (v.arm) extras.push(v.arm);
+      if (v.held) extras.push(v.held);
+    }
+    return [...this.displayObjects, ...extras];
   }
 
   render(ghostTile: { x: number; y: number } | null): void {
@@ -40,62 +79,64 @@ export class WorldRenderer {
 
     this.sim.chunks.ensureArea(this.sim.world, minX, minY, maxX, maxY);
 
-    const camKey = `${minX},${minY},${maxX},${maxY},${this.sim.world.tick}`;
-    // Always redraw buildings/items each frame; tiles only when camera moves a lot
-    this.drawTiles(minX, minY, maxX, maxY, camKey);
-    this.drawBuildings(minX, minY, maxX, maxY);
+    this.drawTerrain(minX, minY, maxX, maxY);
+    this.syncBuildings(minX, minY, maxX, maxY);
     this.drawBeltItems(minX, minY, maxX, maxY);
     this.drawGhost(ghostTile);
   }
 
-  private drawTiles(
+  private drawTerrain(
     minX: number,
     minY: number,
     maxX: number,
     maxY: number,
-    camKey: string,
   ): void {
-    const tileCamKey = camKey.replace(/,\d+$/, '');
-    if (tileCamKey === this.lastCamKey && this.sim.world.tick % 15 !== 0) {
-      // Still refresh periodically for resource depletion visuals
-      // but skip most frames for tiles
-    }
-    this.lastCamKey = tileCamKey;
+    const tick = this.sim.world.tick;
+    const waterFrame = waterFrameName(tick);
+    // Refresh terrain when camera cell range changes, water animates, or resources deplete
+    const terrainKey = `${minX},${minY},${maxX},${maxY},${waterFrame},${Math.floor(tick / 15)}`;
+    if (terrainKey === this.lastTerrainKey) return;
+    this.lastTerrainKey = terrainKey;
 
-    this.tileGfx.clear();
+    this.terrainBlitter.clear();
+    this.resourceBlitter.clear();
+
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         const tile = this.sim.chunks.getTile(this.sim.world, x, y);
         const px = x * TILE_SIZE;
         const py = y * TILE_SIZE;
-        const terrainColor =
-          tile.terrain === 'water'
-            ? COLORS.water
-            : tile.terrain === 'dirt'
-              ? COLORS.dirt
-              : COLORS.grass;
-        this.tileGfx.fillStyle(terrainColor, 1);
-        this.tileGfx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        const v = variantIndex(x, y, 4);
+
+        let frame: string;
+        if (tile.terrain === 'water') {
+          frame = waterFrame;
+        } else if (tile.terrain === 'dirt') {
+          frame = `dirt_${v}`;
+        } else {
+          frame = `grass_${v}`;
+        }
+        this.terrainBlitter.create(px, py, frame);
 
         if (tile.resource) {
-          const c = itemColor(tile.resource.type);
-          const density = Math.min(1, tile.resource.amount / 5000);
-          this.tileGfx.fillStyle(c, 0.35 + density * 0.55);
-          this.tileGfx.fillCircle(
-            px + TILE_SIZE / 2,
-            py + TILE_SIZE / 2,
-            4 + density * 8,
-          );
+          const density =
+            tile.resource.amount > 4000 ? 2 : tile.resource.amount > 1500 ? 1 : 0;
+          const resFrame = `res_${tile.resource.type}_${density}`;
+          this.resourceBlitter.create(px, py, resFrame);
         }
-
-        this.tileGfx.lineStyle(1, COLORS.grid, 0.15);
-        this.tileGfx.strokeRect(px, py, TILE_SIZE, TILE_SIZE);
       }
     }
   }
 
-  private drawBuildings(minX: number, minY: number, maxX: number, maxY: number): void {
-    this.buildingGfx.clear();
+  private syncBuildings(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+  ): void {
+    const seen = new Set<string>();
+    const tick = this.sim.world.tick;
+
     for (const building of this.sim.world.buildings.values()) {
       if (
         building.x + building.width < minX ||
@@ -103,88 +144,168 @@ export class WorldRenderer {
         building.x > maxX ||
         building.y > maxY
       ) {
+        // Hide off-camera visuals but keep them pooled
+        const existing = this.buildingVisuals.get(building.id);
+        if (existing) {
+          existing.root.setVisible(false);
+          existing.arm?.setVisible(false);
+          existing.held?.setVisible(false);
+        }
         continue;
       }
-      const px = building.x * TILE_SIZE;
-      const py = building.y * TILE_SIZE;
-      const w = building.width * TILE_SIZE;
-      const h = building.height * TILE_SIZE;
-      const color = itemColor(building.type);
 
-      this.buildingGfx.fillStyle(color, 0.95);
-      this.buildingGfx.fillRect(px + 2, py + 2, w - 4, h - 4);
-      this.buildingGfx.lineStyle(2, 0x111111, 0.8);
-      this.buildingGfx.strokeRect(px + 2, py + 2, w - 4, h - 4);
-
-      // Direction marker
-      const cx = px + w / 2;
-      const cy = py + h / 2;
-      this.buildingGfx.fillStyle(0xffffff, 0.85);
-      const arrow = 6;
-      switch (building.direction) {
-        case 'N':
-          this.buildingGfx.fillTriangle(cx, cy - arrow, cx - 4, cy, cx + 4, cy);
-          break;
-        case 'E':
-          this.buildingGfx.fillTriangle(cx + arrow, cy, cx, cy - 4, cx, cy + 4);
-          break;
-        case 'S':
-          this.buildingGfx.fillTriangle(cx, cy + arrow, cx - 4, cy, cx + 4, cy);
-          break;
-        case 'W':
-          this.buildingGfx.fillTriangle(cx - arrow, cy, cx, cy - 4, cx, cy + 4);
-          break;
+      seen.add(building.id);
+      let visual = this.buildingVisuals.get(building.id);
+      if (!visual) {
+        visual = this.createBuildingVisual(building);
+        this.buildingVisuals.set(building.id, visual);
       }
 
-      // Inserter arm angle based on swing
-      if (building.inserter) {
-        const ins = building.inserter;
-        let t = 0;
-        if (ins.state === 'swing-to-pickup') {
-          t = ins.swingProgress / 50;
-        } else if (ins.state === 'swing-to-drop' || ins.state === 'holding') {
-          t = 1 - ins.swingProgress / 50;
-          if (ins.state === 'holding') t = 0;
-        } else if (ins.heldItem) {
-          t = 0;
-        } else {
-          t = 1;
-        }
-        // t=1 at pickup side, t=0 at drop side
-        const ang = this.inserterAngle(building.direction, t);
-        this.buildingGfx.lineStyle(3, 0xffcc66, 1);
-        this.buildingGfx.lineBetween(
-          cx,
-          cy,
-          cx + Math.cos(ang) * 12,
-          cy + Math.sin(ang) * 12,
-        );
-        if (ins.heldItem) {
-          this.buildingGfx.fillStyle(itemColor(ins.heldItem.itemId), 1);
-          this.buildingGfx.fillCircle(
-            cx + Math.cos(ang) * 12,
-            cy + Math.sin(ang) * 12,
-            4,
-          );
-        }
+      this.updateBuildingVisual(visual, building, tick);
+    }
+
+    // Remove destroyed buildings
+    for (const [id, visual] of this.buildingVisuals) {
+      if (!this.sim.world.buildings.has(id)) {
+        visual.root.destroy();
+        visual.arm?.destroy();
+        visual.held?.destroy();
+        this.buildingVisuals.delete(id);
+      } else if (!seen.has(id)) {
+        // off-camera already handled
       }
     }
   }
 
-  private inserterAngle(dir: import('../types').Direction, tPickup: number): number {
-    // Drop direction angle, lerp toward pickup (opposite)
-    const dropAng = {
-      N: -Math.PI / 2,
-      E: 0,
-      S: Math.PI / 2,
-      W: Math.PI,
-    }[dir];
+  private createBuildingVisual(building: Building): BuildingVisual {
+    const frame = this.staticFrameFor(building);
+    const root = this.scene.add
+      .image(0, 0, ATLAS_KEY, frame)
+      .setDepth(3)
+      .setOrigin(0.5, 0.5);
+
+    const visual: BuildingVisual = { root };
+
+    if (building.type === 'burner-inserter') {
+      visual.arm = this.scene.add
+        .image(0, 0, ATLAS_KEY, 'inserter_arm')
+        .setDepth(4)
+        .setOrigin(0.5, 0.5);
+      visual.held = this.scene.add
+        .image(0, 0, ATLAS_KEY, 'item_iron-ore')
+        .setDepth(4.5)
+        .setOrigin(0.5, 0.5)
+        .setVisible(false);
+    }
+
+    return visual;
+  }
+
+  private staticFrameFor(building: Building): string {
+    switch (building.type) {
+      case 'transport-belt':
+        return 'belt_0';
+      case 'burner-mining-drill':
+        return 'drill_0_0';
+      case 'stone-furnace':
+        return 'furnace_0';
+      case 'burner-inserter':
+        return 'inserter_base';
+      case 'wooden-chest':
+        return 'chest';
+      default:
+        return 'chest';
+    }
+  }
+
+  private updateBuildingVisual(
+    visual: BuildingVisual,
+    building: Building,
+    tick: number,
+  ): void {
+    const w = building.width * TILE_SIZE;
+    const h = building.height * TILE_SIZE;
+    const cx = building.x * TILE_SIZE + w / 2;
+    const cy = building.y * TILE_SIZE + h / 2;
+
+    visual.root.setVisible(true).setPosition(cx, cy);
+
+    switch (building.type) {
+      case 'transport-belt': {
+        visual.root.setTexture(ATLAS_KEY, beltFrameName(tick));
+        visual.root.setAngle(dirToAngle(building.direction));
+        break;
+      }
+      case 'burner-mining-drill': {
+        const active = (building.drill?.fuelBuffer ?? 0) > 0.01;
+        visual.root.setTexture(ATLAS_KEY, drillFrameName(tick, active));
+        visual.root.setAngle(dirToAngle(building.direction));
+        break;
+      }
+      case 'stone-furnace': {
+        const furnace = building.furnace;
+        const lit =
+          !!furnace && furnace.progress > 0 && furnace.fuelBuffer > 0;
+        visual.root.setTexture(ATLAS_KEY, furnaceFrameName(tick, lit));
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'burner-inserter': {
+        visual.root.setTexture(ATLAS_KEY, 'inserter_base');
+        visual.root.setAngle(0);
+        if (visual.arm && building.inserter) {
+          const ang = this.inserterAngleRad(building);
+          visual.arm.setVisible(true).setPosition(cx, cy).setRotation(ang);
+          if (visual.held && building.inserter.heldItem) {
+            const reach = 12;
+            visual.held
+              .setVisible(true)
+              .setPosition(cx + Math.cos(ang) * reach, cy + Math.sin(ang) * reach)
+              .setTexture(
+                ATLAS_KEY,
+                itemFrame(building.inserter.heldItem.itemId),
+              );
+          } else {
+            visual.held?.setVisible(false);
+          }
+        }
+        break;
+      }
+      case 'wooden-chest': {
+        visual.root.setTexture(ATLAS_KEY, 'chest');
+        visual.root.setAngle(0);
+        break;
+      }
+    }
+  }
+
+  private inserterAngleRad(building: Building): number {
+    const ins = building.inserter!;
+    const swing = BURNER_INSERTER_SWING_TICKS;
+    let tPickup = 1;
+    if (ins.state === 'swing-to-pickup') {
+      tPickup = ins.swingProgress / swing;
+    } else if (ins.state === 'swing-to-drop') {
+      tPickup = 1 - ins.swingProgress / swing;
+    } else if (ins.state === 'holding') {
+      tPickup = 0;
+    } else if (ins.heldItem) {
+      tPickup = 0;
+    } else {
+      tPickup = 1;
+    }
+    const dropAng = dirToRad(building.direction);
     const pickupAng = dropAng + Math.PI;
     return dropAng + (pickupAng - dropAng) * tPickup;
   }
 
-  private drawBeltItems(minX: number, minY: number, maxX: number, maxY: number): void {
-    this.itemGfx.clear();
+  private drawBeltItems(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+  ): void {
+    this.itemBlitter.clear();
     for (const building of this.sim.world.buildings.values()) {
       if (!building.belt) continue;
       if (
@@ -209,38 +330,64 @@ export class WorldRenderer {
             item.position,
             TILE_SIZE,
           );
-          this.itemGfx.fillStyle(itemColor(item.itemType), 1);
-          this.itemGfx.fillCircle(
-            baseX + laneOff.x + prog.x,
-            baseY + laneOff.y + prog.y,
-            5,
+          const bob = this.itemBlitter.create(
+            baseX + laneOff.x + prog.x - 6,
+            baseY + laneOff.y + prog.y - 6,
+            itemFrame(item.itemType),
           );
+          void bob;
         }
       }
     }
   }
 
   private drawGhost(ghostTile: { x: number; y: number } | null): void {
-    this.ghostGfx.clear();
-    if (!ghostTile) return;
+    if (!ghostTile) {
+      this.ghostImage.setVisible(false);
+      return;
+    }
     const type = this.sim.selectedBuilding();
-    if (!type) return;
+    if (!type) {
+      this.ghostImage.setVisible(false);
+      return;
+    }
     const def = BUILDINGS[type];
-    const px = ghostTile.x * TILE_SIZE;
-    const py = ghostTile.y * TILE_SIZE;
-    this.ghostGfx.fillStyle(COLORS.ghost, 0.25);
-    this.ghostGfx.fillRect(
-      px,
-      py,
-      def.width * TILE_SIZE,
-      def.height * TILE_SIZE,
-    );
-    this.ghostGfx.lineStyle(2, COLORS.uiAccent, 0.8);
-    this.ghostGfx.strokeRect(
-      px,
-      py,
-      def.width * TILE_SIZE,
-      def.height * TILE_SIZE,
-    );
+    this.ghostImage
+      .setVisible(true)
+      .setPosition(ghostTile.x * TILE_SIZE, ghostTile.y * TILE_SIZE)
+      .setDisplaySize(def.width * TILE_SIZE, def.height * TILE_SIZE);
   }
+}
+
+function dirToAngle(dir: Direction): number {
+  // Phaser degrees; sprite art faces East
+  switch (dir) {
+    case 'E':
+      return 0;
+    case 'S':
+      return 90;
+    case 'W':
+      return 180;
+    case 'N':
+      return -90;
+  }
+}
+
+function dirToRad(dir: Direction): number {
+  switch (dir) {
+    case 'E':
+      return 0;
+    case 'S':
+      return Math.PI / 2;
+    case 'W':
+      return Math.PI;
+    case 'N':
+      return -Math.PI / 2;
+  }
+}
+
+function itemFrame(itemId: string): string {
+  const key = `item_${itemId}`;
+  // Fallback to iron-ore if unknown
+  return key;
 }
