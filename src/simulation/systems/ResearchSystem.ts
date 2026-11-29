@@ -7,10 +7,8 @@ import type { Building, WorldState } from '../../types';
 import { countItem, removeItem } from '../inventory';
 import { getSatisfaction } from './PowerSystem';
 
-const SCIENCE_PACK = 'automation-science-pack';
-
 /**
- * Labs consume automation science packs toward the selected technology.
+ * Labs consume the selected tech's unit ingredients toward research.
  * Progress is slowed by power satisfaction.
  */
 export function tickResearch(world: WorldState): void {
@@ -29,18 +27,32 @@ export function tickResearch(world: WorldState): void {
 
   for (const building of world.buildings.values()) {
     if (!building.lab) continue;
-    if (world.research.progress >= tech.sciencePacks) break;
+    if (world.research.progress >= tech.unitCount) break;
 
     const sat = getSatisfaction(world, building.id);
     if (sat <= 0) continue;
-    if (countItem(building.inventory, SCIENCE_PACK) < 1) continue;
 
-    // One pack takes packTime seconds of powered lab work
-    building.lab.progress += sat / (tech.packTime * UPS);
+    // Need all unit ingredients present before progressing
+    let canWork = true;
+    for (const ing of tech.unitIngredients) {
+      if (countItem(building.inventory, ing.item) < ing.amount) {
+        canWork = false;
+        break;
+      }
+    }
+    if (!canWork) continue;
+
+    building.lab.progress += sat / (tech.unitTime * UPS);
 
     if (building.lab.progress < 1) continue;
 
-    if (removeItem(building.inventory, SCIENCE_PACK, 1) < 1) {
+    let consumed = true;
+    for (const ing of tech.unitIngredients) {
+      if (removeItem(building.inventory, ing.item, ing.amount) < ing.amount) {
+        consumed = false;
+      }
+    }
+    if (!consumed) {
       building.lab.progress = 0;
       continue;
     }
@@ -48,7 +60,7 @@ export function tickResearch(world: WorldState): void {
     building.lab.progress -= 1;
     world.research.progress += 1;
 
-    if (world.research.progress >= tech.sciencePacks) {
+    if (world.research.progress >= tech.unitCount) {
       completeResearch(world, techId);
       break;
     }
@@ -60,7 +72,6 @@ export function completeResearch(world: WorldState, techId: string): void {
   world.research.unlocked = [...world.research.unlocked, techId];
   world.research.currentTechId = null;
   world.research.progress = 0;
-  // Clear lab progress so the next tech starts clean
   for (const b of world.buildings.values()) {
     if (b.lab) b.lab.progress = 0;
   }
@@ -108,10 +119,13 @@ export function researchSummary(world: WorldState): string {
   const cur = world.research.currentTechId;
   if (!cur) return `Tech unlocked: ${unlocked} · researching: none`;
   const tech = getTechnology(cur);
-  return `Tech unlocked: ${unlocked} · ${cur} ${world.research.progress}/${tech.sciencePacks}`;
+  return `Tech unlocked: ${unlocked} · ${cur} ${world.research.progress}/${tech.unitCount}`;
 }
 
 export function labHasWork(world: WorldState, lab: Building): boolean {
   if (!lab.lab || !world.research.currentTechId) return false;
-  return countItem(lab.inventory, SCIENCE_PACK) > 0;
+  const tech = getTechnology(world.research.currentTechId);
+  return tech.unitIngredients.every(
+    (ing) => countItem(lab.inventory, ing.item) >= ing.amount,
+  );
 }

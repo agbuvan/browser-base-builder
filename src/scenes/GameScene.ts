@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { TILE_SIZE } from '../data/buildings';
 import { inventorySummary } from '../simulation/inventory';
 import { placeDemoFactory } from '../simulation/demoFactory';
+import { loadFromLocalStorage, serializeWorld } from '../simulation/saveLoad';
 import { Simulation } from '../simulation/Simulation';
 import { WorldRenderer } from '../rendering/WorldRenderer';
 import { generateFactoryAtlas } from '../rendering/pixelArt/atlas';
@@ -74,7 +75,7 @@ export class GameScene extends Phaser.Scene {
       );
       // Zoom in on the belt strip so left/right channels are readable
       this.cameras.main.setZoom(1.4);
-      this.lastStatus = 'Demo: belt lanes L/R + factory loop';
+      this.lastStatus = 'Demo: Phase 3 logistics + factory loop';
     }
 
     this.toolMode = 'build';
@@ -94,6 +95,13 @@ export class GameScene extends Phaser.Scene {
       },
       onResearch: () => {
         this.lastStatus = this.sim.cycleResearch();
+      },
+      onSave: () => {
+        this.sim.save();
+        this.lastStatus = 'Game saved';
+      },
+      onLoad: () => {
+        this.lastStatus = this.tryLoadGame();
       },
       onZoomIn: () => this.adjustZoom(0.15),
       onZoomOut: () => this.adjustZoom(-0.15),
@@ -397,6 +405,13 @@ export class GameScene extends Phaser.Scene {
       case 'n':
         this.lastStatus = this.sim.cycleResearch();
         break;
+      case 'k':
+        this.sim.save();
+        this.lastStatus = 'Game saved';
+        break;
+      case 'l':
+        this.lastStatus = this.tryLoadGame();
+        break;
       case 'b':
         this.toolMode = 'build';
         break;
@@ -404,6 +419,13 @@ export class GameScene extends Phaser.Scene {
         this.toolMode = 'inspect';
         break;
     }
+  }
+
+  private tryLoadGame(): string {
+    const loaded = loadFromLocalStorage();
+    if (!loaded) return 'No save found';
+    this.sim.loadJson(serializeWorld(loaded));
+    return `Loaded save (tick ${this.sim.world.tick})`;
   }
 
   private tryPlaceBuilding(): void {

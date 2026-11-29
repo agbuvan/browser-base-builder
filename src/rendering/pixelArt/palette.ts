@@ -26,12 +26,23 @@ export const P = {
   outline: '#141618',
   shadow: '#0c0e10',
 
-  // Belt yellow
+  // Belt yellow / red / blue
   beltDark: '#8a7018',
   belt: '#c9a428',
   beltLite: '#e0c040',
   beltHi: '#f0d860',
   beltRail: '#3a3e44',
+  beltRedDark: '#8a2818',
+  beltRed: '#c94028',
+  beltRedLite: '#e06040',
+  beltRedHi: '#f08060',
+  beltBlueDark: '#184878',
+  beltBlue: '#2870b0',
+  beltBlueLite: '#4090d0',
+  beltBlueHi: '#60b0e8',
+  steelBody: '#5a6878',
+  steelLite: '#7a8898',
+  scienceGreen: '#38a040',
 
   // Ores / items
   ironDeep: '#3a5060',

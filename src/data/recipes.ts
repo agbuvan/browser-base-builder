@@ -17,6 +17,15 @@ export const RECIPES: Record<string, RecipeDefinition> = {
     outputs: [{ item: 'copper-plate', amount: 1 }],
     machines: ['stone-furnace', 'steel-furnace', 'electric-furnace'],
   },
+  'steel-plate': {
+    id: 'steel-plate',
+    category: 'smelting',
+    time: 16,
+    inputs: [{ item: 'iron-plate', amount: 5 }],
+    outputs: [{ item: 'steel-plate', amount: 1 }],
+    machines: ['stone-furnace', 'steel-furnace', 'electric-furnace'],
+    requiredTech: 'steel-processing',
+  },
   'stone-brick': {
     id: 'stone-brick',
     category: 'smelting',
@@ -79,6 +88,23 @@ export const RECIPES: Record<string, RecipeDefinition> = {
       'assembling-machine-2',
       'assembling-machine-3',
     ],
+  },
+  /** Factorio green science: inserter + transport-belt. */
+  'logistic-science-pack': {
+    id: 'logistic-science-pack',
+    category: 'crafting',
+    time: 6,
+    inputs: [
+      { item: 'inserter', amount: 1 },
+      { item: 'transport-belt', amount: 1 },
+    ],
+    outputs: [{ item: 'logistic-science-pack', amount: 1 }],
+    machines: [
+      'assembling-machine-1',
+      'assembling-machine-2',
+      'assembling-machine-3',
+    ],
+    requiredTech: 'logistics',
   },
 };
 

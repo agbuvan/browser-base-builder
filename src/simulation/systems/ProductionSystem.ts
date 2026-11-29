@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  STEEL_FURNACE_FUEL_PER_TICK,
   STONE_FURNACE_FUEL_PER_TICK,
   UPS,
 } from '../../data/buildings';
@@ -20,6 +21,12 @@ import {
 } from '../inventory';
 import { getSatisfaction } from './PowerSystem';
 
+function furnaceFuelPerTick(type: Building['type']): number {
+  return type === 'steel-furnace'
+    ? STEEL_FURNACE_FUEL_PER_TICK
+    : STONE_FURNACE_FUEL_PER_TICK;
+}
+
 function refuelFurnace(furnace: Building): void {
   if (!furnace.furnace || !furnace.fuelInventory) return;
   if (furnace.furnace.fuelBuffer > 0) return;
@@ -33,20 +40,35 @@ function refuelFurnace(furnace: Building): void {
   furnace.furnace.fuelBuffer = value;
 }
 
-function ensureRecipe(furnace: Building): boolean {
+function ensureRecipe(world: WorldState, furnace: Building): boolean {
   if (!furnace.furnace) return false;
   if (furnace.furnace.recipeId) {
     const recipe = getRecipe(furnace.furnace.recipeId);
-    const input = recipe.inputs[0]!;
-    if (countItem(furnace.inventory, input.item) >= input.amount) return true;
-    furnace.furnace.recipeId = null;
-    furnace.furnace.progress = 0;
+    if (
+      recipe.requiredTech &&
+      !world.research.unlocked.includes(recipe.requiredTech)
+    ) {
+      furnace.furnace.recipeId = null;
+      furnace.furnace.progress = 0;
+    } else {
+      const input = recipe.inputs[0]!;
+      if (countItem(furnace.inventory, input.item) >= input.amount) return true;
+      furnace.furnace.recipeId = null;
+      furnace.furnace.progress = 0;
+    }
   }
 
   const stack = findFirstItem(furnace.inventory);
   if (!stack) return false;
   const recipe = findSmeltingRecipe(stack.itemId);
   if (!recipe) return false;
+  if (
+    recipe.requiredTech &&
+    !world.research.unlocked.includes(recipe.requiredTech)
+  ) {
+    return false;
+  }
+  if (!recipe.machines.includes(furnace.type)) return false;
   furnace.furnace.recipeId = recipe.id;
   return true;
 }
@@ -76,7 +98,7 @@ function tickFurnaces(world: WorldState): void {
 
     refuelFurnace(building);
     if (building.furnace.fuelBuffer <= 0) continue;
-    if (!ensureRecipe(building)) continue;
+    if (!ensureRecipe(world, building)) continue;
 
     const recipe = getRecipe(building.furnace.recipeId!);
     const output = recipe.outputs[0]!;
@@ -90,8 +112,9 @@ function tickFurnaces(world: WorldState): void {
       continue;
     }
 
-    building.furnace.fuelBuffer -= STONE_FURNACE_FUEL_PER_TICK;
-    building.furnace.progress += 1 / (recipe.time * UPS);
+    const speed = BUILDINGS[building.type].craftingSpeed ?? 1;
+    building.furnace.fuelBuffer -= furnaceFuelPerTick(building.type);
+    building.furnace.progress += speed / (recipe.time * UPS);
 
     if (building.furnace.progress < 1) continue;
 
@@ -135,7 +158,6 @@ function tickAssemblers(world: WorldState): void {
 
     const speed = BUILDINGS[building.type].craftingSpeed ?? 1;
 
-    // Factorio: consume ingredients at craft start
     if (!asm.active) {
       if (!hasAllInputs(building.inventory, recipe.id)) continue;
       if (!canOutputAll(building.outputInventory, recipe.id)) continue;
@@ -146,7 +168,6 @@ function tickAssemblers(world: WorldState): void {
       asm.progress = 0;
     }
 
-    // Output blocked mid-craft: stall (keep active)
     if (!canOutputAll(building.outputInventory, recipe.id)) continue;
 
     asm.progress += (sat * speed) / (recipe.time * UPS);
@@ -177,7 +198,6 @@ export function setAssemblerRecipe(
       return `Recipe ${recipeId} not for ${building.type}`;
     }
   }
-  // Cancel in-progress craft without refund (simplified)
   building.assembler.recipeId = recipeId;
   building.assembler.progress = 0;
   building.assembler.active = false;
