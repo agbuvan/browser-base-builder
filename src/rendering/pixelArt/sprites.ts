@@ -119,39 +119,47 @@ export function paintResource(
 
 /**
  * Yellow transport belt frame. Drawn facing East; rotate in renderer for N/S/W.
- * Two clear channels (left = top when facing E, right = bottom) with a raised
- * center rail so left vs right lane is obvious at phone scale.
+ * Two high-contrast channels + thick dark center rail so empty belts still read
+ * as left vs right at phone / video scale.
  */
 export function paintBelt(frame: number): Pix {
   const p = new Pix(TILE, TILE);
   p.fill(0, 0, TILE, TILE, P.beltRail);
 
-  // Outer rails
-  p.fill(0, 0, TILE, 3, P.metalDark);
-  p.fill(0, TILE - 3, TILE, TILE, P.metalDark);
-  p.fill(0, 1, TILE, 2, P.metal);
+  // Outer rails (chunky for phone readability)
+  p.fill(0, 0, TILE, 4, P.outline);
+  p.fill(0, TILE - 4, TILE, TILE, P.outline);
+  p.fill(0, 1, TILE, 3, P.metalDark);
+  p.fill(0, TILE - 3, TILE, TILE - 1, P.metalDark);
+  p.fill(0, 2, TILE, 3, P.metal);
   p.fill(0, TILE - 2, TILE, TILE - 1, P.metal);
 
-  // Left lane channel (north when belt faces east) — slightly lighter trough
-  p.fill(0, 3, TILE, 14, P.beltLite);
-  p.dither(0, 3, TILE, 14, P.belt, 0.18, 3);
-  p.fill(0, 3, TILE, 4, P.metalLite);
+  // Left lane (north when facing E) — light yellow trough
+  p.fill(0, 4, TILE, 13, P.beltLite);
+  p.dither(0, 4, TILE, 13, P.beltHi, 0.14, 3);
+  p.fill(0, 4, TILE, 5, P.metalLite);
 
-  // Right lane channel (south when belt faces east) — darker trough
-  p.fill(0, 18, TILE, 29, P.belt);
-  p.dither(0, 18, TILE, 29, P.beltDark, 0.2, 7);
-  p.fill(0, 28, TILE, 29, P.metal);
+  // Right lane (south when facing E) — darker amber trough
+  p.fill(0, 19, TILE, 28, P.beltDark);
+  p.dither(0, 19, TILE, 28, P.belt, 0.16, 7);
+  p.fill(0, 27, TILE, 28, P.metal);
 
-  // Raised center divider rail — the visual separator players key off
-  p.fill(0, 14, TILE, 18, P.metalDark);
-  p.fill(0, 15, TILE, 17, P.metal);
-  p.fill(0, 15, TILE, 16, P.metalHi);
+  // Thick raised center divider — empty belts must still show two sides
+  p.fill(0, 12, TILE, 20, P.outline);
+  p.fill(0, 13, TILE, 19, P.metalDark);
+  p.fill(0, 14, TILE, 18, P.metal);
+  p.fill(0, 15, TILE, 17, P.metalHi);
+  // Rivets along the rail
+  for (let x = 3; x < TILE; x += 8) {
+    p.set(x, 15, P.outline);
+    p.set(x, 16, P.metalLite);
+  }
 
-  // Scrolling chevrons per lane (rightward) — high contrast on phone
+  // Scrolling chevrons per lane — kept inside each channel
   const shift = frame * 8;
   for (let x = -8; x < TILE + 8; x += 8) {
     const sx = ((x + shift) % 32 + 32) % 32;
-    drawChevron(p, sx, 6, P.beltHi);
+    drawChevron(p, sx, 5, P.beltHi);
     drawChevron(p, sx, 21, P.outline);
   }
 
