@@ -71,7 +71,7 @@ export class GameScene extends Phaser.Scene {
         (focus.focusY + 0.75) * TILE_SIZE,
       );
       this.cameras.main.setZoom(0.95);
-      this.lastStatus = 'Demo factory placed (pixel art preview)';
+      this.lastStatus = 'Demo: smelt + power + assembler + lab (Phase 2)';
     }
 
     this.toolMode = 'build';
@@ -83,6 +83,15 @@ export class GameScene extends Phaser.Scene {
       onFuel: () => this.runInsert('coal'),
       onOre: () => this.runInsert('iron-ore'),
       onTake: () => this.runTake(),
+      onRecipe: () => {
+        this.lastStatus = this.sim.cycleRecipeAt(
+          this.pointerTile.x,
+          this.pointerTile.y,
+        );
+      },
+      onResearch: () => {
+        this.lastStatus = this.sim.cycleResearch();
+      },
       onZoomIn: () => this.adjustZoom(0.15),
       onZoomOut: () => this.adjustZoom(-0.15),
       onMode: (mode) => {
@@ -349,8 +358,12 @@ export class GameScene extends Phaser.Scene {
 
   private onKey(event: KeyboardEvent): void {
     const key = event.key;
-    if (key >= '1' && key <= '5') {
+    if (key >= '1' && key <= '9') {
       this.sim.setHotbarIndex(Number(key) - 1);
+      return;
+    }
+    if (key === '0') {
+      this.sim.setHotbarIndex(9);
       return;
     }
     switch (key.toLowerCase()) {
@@ -365,6 +378,15 @@ export class GameScene extends Phaser.Scene {
         break;
       case 't':
         this.runTake();
+        break;
+      case 'c':
+        this.lastStatus = this.sim.cycleRecipeAt(
+          this.pointerTile.x,
+          this.pointerTile.y,
+        );
+        break;
+      case 'n':
+        this.lastStatus = this.sim.cycleResearch();
         break;
       case 'b':
         this.toolMode = 'build';
@@ -423,10 +445,13 @@ export class GameScene extends Phaser.Scene {
       selected: this.sim.selectedBuilding(),
       direction: p.buildDirection,
       hotbarIndex: p.selectedHotbarIndex,
+      hotbarIds: p.hotbar,
       inventory: inventorySummary(p.inventory),
       cursor: this.sim.inspectTile(this.pointerTile.x, this.pointerTile.y),
       status: this.lastStatus,
       mode: this.toolMode,
+      research: this.sim.researchInfo(),
+      power: this.sim.powerInfo(),
     });
   }
 }

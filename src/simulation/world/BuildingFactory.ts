@@ -1,4 +1,8 @@
-import { BUILDINGS } from '../../data/buildings';
+import {
+  BUILDINGS,
+  SMALL_POLE_SUPPLY_RADIUS,
+  SMALL_POLE_WIRE_REACH,
+} from '../../data/buildings';
 import type {
   Building,
   BuildingDefinition,
@@ -35,6 +39,8 @@ export function createBuilding(
     inventory: createInventory(def.inventorySlots),
     fuelInventory: def.fuelSlots ? createInventory(def.fuelSlots) : null,
     outputInventory: def.outputSlots ? createInventory(def.outputSlots) : null,
+    powerConsumptionKw: def.powerConsumptionKw,
+    powerProductionKw: def.powerProductionKw,
   };
 
   switch (type) {
@@ -52,8 +58,6 @@ export function createBuilding(
           coverage.push({ x: x + dx, y: y + dy });
         }
       }
-      // Output tile is centered on the front edge
-      const delta = directionDelta(direction);
       const outX =
         direction === 'E'
           ? x + def.width
@@ -72,7 +76,6 @@ export function createBuilding(
         miningProgress: 0,
         fuelBuffer: 0,
       };
-      void delta;
       break;
     }
     case 'stone-furnace':
@@ -80,6 +83,13 @@ export function createBuilding(
         recipeId: null,
         progress: 0,
         fuelBuffer: 0,
+      };
+      break;
+    case 'assembling-machine-1':
+      building.assembler = {
+        recipeId: null,
+        progress: 0,
+        active: false,
       };
       break;
     case 'burner-inserter': {
@@ -97,6 +107,28 @@ export function createBuilding(
     case 'wooden-chest':
       building.chest = {
         inventory: building.inventory,
+      };
+      break;
+    case 'small-electric-pole':
+      building.pole = {
+        supplyRadius: SMALL_POLE_SUPPLY_RADIUS,
+        wireReach: SMALL_POLE_WIRE_REACH,
+      };
+      break;
+    case 'boiler':
+      building.boiler = {
+        fuelBuffer: 0,
+        steamBuffer: 0,
+      };
+      break;
+    case 'steam-engine':
+      building.steamEngine = {
+        lastPowerKw: 0,
+      };
+      break;
+    case 'lab':
+      building.lab = {
+        progress: 0,
       };
       break;
   }

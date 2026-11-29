@@ -25,6 +25,61 @@ export const RECIPES: Record<string, RecipeDefinition> = {
     outputs: [{ item: 'stone-brick', amount: 1 }],
     machines: ['stone-furnace', 'steel-furnace', 'electric-furnace'],
   },
+  'iron-gear-wheel': {
+    id: 'iron-gear-wheel',
+    category: 'crafting',
+    time: 0.5,
+    inputs: [{ item: 'iron-plate', amount: 2 }],
+    outputs: [{ item: 'iron-gear-wheel', amount: 1 }],
+    machines: [
+      'assembling-machine-1',
+      'assembling-machine-2',
+      'assembling-machine-3',
+    ],
+  },
+  'copper-cable': {
+    id: 'copper-cable',
+    category: 'crafting',
+    time: 0.5,
+    inputs: [{ item: 'copper-plate', amount: 1 }],
+    outputs: [{ item: 'copper-cable', amount: 2 }],
+    machines: [
+      'assembling-machine-1',
+      'assembling-machine-2',
+      'assembling-machine-3',
+    ],
+  },
+  'electronic-circuit': {
+    id: 'electronic-circuit',
+    category: 'crafting',
+    time: 0.5,
+    inputs: [
+      { item: 'iron-plate', amount: 1 },
+      { item: 'copper-cable', amount: 3 },
+    ],
+    outputs: [{ item: 'electronic-circuit', amount: 1 }],
+    machines: [
+      'assembling-machine-1',
+      'assembling-machine-2',
+      'assembling-machine-3',
+    ],
+    requiredTech: 'electronics',
+  },
+  'automation-science-pack': {
+    id: 'automation-science-pack',
+    category: 'crafting',
+    time: 5,
+    inputs: [
+      { item: 'copper-plate', amount: 1 },
+      { item: 'iron-gear-wheel', amount: 1 },
+    ],
+    outputs: [{ item: 'automation-science-pack', amount: 1 }],
+    machines: [
+      'assembling-machine-1',
+      'assembling-machine-2',
+      'assembling-machine-3',
+    ],
+  },
 };
 
 export function getRecipe(id: string): RecipeDefinition {
@@ -45,4 +100,18 @@ export function findSmeltingRecipe(itemId: string): RecipeDefinition | null {
     }
   }
   return null;
+}
+
+/** Crafting recipes an assembler may run given unlocked techs. */
+export function craftingRecipesForMachine(
+  machineType: string,
+  unlockedTechs: readonly string[],
+): RecipeDefinition[] {
+  const unlocked = new Set(unlockedTechs);
+  return Object.values(RECIPES).filter(
+    (r) =>
+      r.category === 'crafting' &&
+      r.machines.includes(machineType) &&
+      (!r.requiredTech || unlocked.has(r.requiredTech)),
+  );
 }

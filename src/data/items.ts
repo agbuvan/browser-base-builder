@@ -7,6 +7,26 @@ export const ITEMS: Record<string, ItemDefinition> = {
   stone: { id: 'stone', name: 'Stone', stackSize: 50 },
   'iron-plate': { id: 'iron-plate', name: 'Iron Plate', stackSize: 100 },
   'copper-plate': { id: 'copper-plate', name: 'Copper Plate', stackSize: 100 },
+  'iron-gear-wheel': {
+    id: 'iron-gear-wheel',
+    name: 'Iron Gear Wheel',
+    stackSize: 100,
+  },
+  'copper-cable': {
+    id: 'copper-cable',
+    name: 'Copper Cable',
+    stackSize: 200,
+  },
+  'electronic-circuit': {
+    id: 'electronic-circuit',
+    name: 'Electronic Circuit',
+    stackSize: 200,
+  },
+  'automation-science-pack': {
+    id: 'automation-science-pack',
+    name: 'Automation Science Pack',
+    stackSize: 200,
+  },
   'wooden-chest': { id: 'wooden-chest', name: 'Wooden Chest', stackSize: 50 },
   'burner-mining-drill': {
     id: 'burner-mining-drill',
@@ -24,6 +44,23 @@ export const ITEMS: Record<string, ItemDefinition> = {
     name: 'Burner Inserter',
     stackSize: 50,
   },
+  'assembling-machine-1': {
+    id: 'assembling-machine-1',
+    name: 'Assembling Machine 1',
+    stackSize: 50,
+  },
+  'small-electric-pole': {
+    id: 'small-electric-pole',
+    name: 'Small Electric Pole',
+    stackSize: 50,
+  },
+  boiler: { id: 'boiler', name: 'Boiler', stackSize: 50 },
+  'steam-engine': {
+    id: 'steam-engine',
+    name: 'Steam Engine',
+    stackSize: 10,
+  },
+  lab: { id: 'lab', name: 'Lab', stackSize: 10 },
   wood: { id: 'wood', name: 'Wood', stackSize: 100, fuelValue: 2 },
 };
 

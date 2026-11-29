@@ -2,15 +2,22 @@ import { Simulation } from '../src/simulation/Simulation';
 import { placeBuilding } from '../src/simulation/world/Placement';
 import { insertItem, countItem } from '../src/simulation/inventory';
 import { getBuildingAt } from '../src/simulation/world/Placement';
+import { setAssemblerRecipe } from '../src/simulation/systems/ProductionSystem';
+import { selectResearch } from '../src/simulation/systems/ResearchSystem';
 
 /**
- * Build a tiny automated iron smelting line without Phaser and tick until plates exist.
+ * Phase 1 smelting loop + Phase 2 assembler/power/research loop (no Phaser).
  */
 function main(): void {
+  smokePhase1Smelting();
+  smokePhase2Automation();
+  console.log('SMOKE OK: Phase 1 smelting + Phase 2 automation/research');
+}
+
+function smokePhase1Smelting(): void {
   const sim = new Simulation(42);
   const w = sim.world;
 
-  // Find an iron tile near spawn
   let ironX = 0;
   let ironY = 0;
   let found = false;
@@ -18,7 +25,6 @@ function main(): void {
     for (let x = -20; x <= 20 && !found; x++) {
       const t = sim.chunks.getTile(w, x, y);
       if (t.resource?.type === 'iron-ore' && t.resource.amount > 100) {
-        // Need 2x2 clear resource coverage
         let ok = true;
         for (let dy = 0; dy < 2; dy++) {
           for (let dx = 0; dx < 2; dx++) {
@@ -36,14 +42,7 @@ function main(): void {
   }
   if (!found) throw new Error('No iron patch found');
 
-  // Layout (facing E):
-  // drill(2x2) at iron → output to belt at ironX+2,ironY
-  // belt line to the east
-  // inserter picks from belt into furnace
-  // furnace outputs via inserter into chest
-
-  const drillDir = 'E' as const;
-  if (!placeBuilding(w, sim.chunks, 'burner-mining-drill', ironX, ironY, drillDir)) {
+  if (!placeBuilding(w, sim.chunks, 'burner-mining-drill', ironX, ironY, 'E')) {
     throw new Error('Failed to place drill');
   }
   const drillId = getBuildingAt(w, ironX, ironY)!;
@@ -53,25 +52,19 @@ function main(): void {
   const outX = ironX + drill.drill!.outputOffset.x;
   const outY = ironY + drill.drill!.outputOffset.y;
 
-  // Belts eastward
-  const beltStartX = outX;
-  const beltY = outY;
   for (let i = 0; i < 6; i++) {
-    if (!placeBuilding(w, sim.chunks, 'transport-belt', beltStartX + i, beltY, 'E')) {
-      throw new Error(`Failed belt at ${beltStartX + i},${beltY}`);
+    if (!placeBuilding(w, sim.chunks, 'transport-belt', outX + i, outY, 'E')) {
+      throw new Error(`Failed belt at ${outX + i},${outY}`);
     }
   }
 
-  // Inserter facing S: pickup north (belt), drop south (furnace)
-  const insX = beltStartX + 5;
-  const insY = beltY + 1;
+  const insX = outX + 5;
+  const insY = outY + 1;
   if (!placeBuilding(w, sim.chunks, 'burner-inserter', insX, insY, 'S')) {
     throw new Error('Failed inserter to furnace');
   }
-  const insId = getBuildingAt(w, insX, insY)!;
-  insertItem(w.buildings.get(insId)!.fuelInventory!, 'coal', 20);
+  insertItem(w.buildings.get(getBuildingAt(w, insX, insY)!)!.fuelInventory!, 'coal', 20);
 
-  // Furnace south of inserter (2x2) — place so top-left is at insX-0, insY+1
   const furnX = insX;
   const furnY = insY + 1;
   if (!placeBuilding(w, sim.chunks, 'stone-furnace', furnX, furnY, 'N')) {
@@ -80,15 +73,12 @@ function main(): void {
   const furnId = getBuildingAt(w, furnX, furnY)!;
   insertItem(w.buildings.get(furnId)!.fuelInventory!, 'coal', 50);
 
-  // Output inserter on east side of furnace, facing E: pickup west (furnace), drop east (chest)
-  // Furnace occupies furnX..furnX+1, furnY..furnY+1
   const outInsX = furnX + 2;
   const outInsY = furnY;
   if (!placeBuilding(w, sim.chunks, 'burner-inserter', outInsX, outInsY, 'E')) {
     throw new Error('Failed output inserter');
   }
-  const outInsId = getBuildingAt(w, outInsX, outInsY)!;
-  insertItem(w.buildings.get(outInsId)!.fuelInventory!, 'coal', 20);
+  insertItem(w.buildings.get(getBuildingAt(w, outInsX, outInsY)!)!.fuelInventory!, 'coal', 20);
 
   const chestX = outInsX + 1;
   const chestY = outInsY;
@@ -96,13 +86,8 @@ function main(): void {
     throw new Error('Failed chest');
   }
 
-  console.log(`Drill at ${ironX},${ironY} output ${outX},${outY}`);
-  console.log(`Furnace at ${furnX},${furnY}; chest at ${chestX},${chestY}`);
-
-  const maxTicks = 60 * 90; // 90 seconds
-  for (let i = 0; i < maxTicks; i++) {
-    sim.tick();
-  }
+  const maxTicks = 60 * 90;
+  for (let i = 0; i < maxTicks; i++) sim.tick();
 
   const chest = w.buildings.get(getBuildingAt(w, chestX, chestY)!)!;
   const platesInChest = countItem(chest.inventory, 'iron-plate');
@@ -110,45 +95,174 @@ function main(): void {
     w.buildings.get(furnId)!.outputInventory!,
     'iron-plate',
   );
-  const oreOnBelts = [...w.buildings.values()]
-    .filter((b) => b.belt)
-    .reduce(
-      (n, b) =>
-        n +
-        b.belt!.lanes[0].items.filter((it) => it.itemType === 'iron-ore').length +
-        b.belt!.lanes[1].items.filter((it) => it.itemType === 'iron-ore').length,
-      0,
-    );
 
-  console.log({
+  console.log('Phase1', {
     ticks: w.tick,
     platesInChest,
     platesInFurnace,
-    oreOnBelts,
-    furnaceProgress: w.buildings.get(furnId)!.furnace!.progress,
-    drillProgress: drill.drill!.miningProgress,
   });
 
   if (platesInChest + platesInFurnace < 1) {
-    // Debug inventories
-    for (const b of w.buildings.values()) {
-      console.log(
-        b.id,
-        b.type,
-        'inv',
-        b.inventory.slots.filter(Boolean),
-        'fuel',
-        b.fuelInventory?.slots.filter(Boolean),
-        'out',
-        b.outputInventory?.slots.filter(Boolean),
-        b.inserter?.state,
-        b.inserter?.heldItem,
-      );
-    }
     throw new Error('Smoke test failed: no iron plates produced');
   }
-
   console.log('SMOKE OK: smelting loop produced iron plates');
+}
+
+function smokePhase2Automation(): void {
+  const sim = new Simulation(42);
+  const w = sim.world;
+
+  // Clear grass near origin for a compact powered craft/research setup
+  const originX = 2;
+  const originY = 2;
+
+  if (!placeBuilding(w, sim.chunks, 'boiler', originX, originY, 'E')) {
+    throw new Error('P2: boiler');
+  }
+  const boiler = w.buildings.get(getBuildingAt(w, originX, originY)!)!;
+  insertItem(boiler.fuelInventory!, 'coal', 50);
+  // Keep a large fuel buffer so long research runs don't brown out
+  boiler.boiler!.fuelBuffer = 500;
+
+  if (!placeBuilding(w, sim.chunks, 'steam-engine', originX + 3, originY, 'E')) {
+    throw new Error('P2: engine');
+  }
+
+  // Layout (no overlaps):
+  // boiler(2,2) engine(5,2) | gear(9,0) cable(13,0)
+  // poles along the corridor between rows
+  // science(9,5) lab(13,5)
+  const gearX = originX + 7; // 9
+  const gearY = originY - 2; // 0
+  const cableX = originX + 11; // 13
+  const cableY = originY - 2; // 0
+  const sciX = originX + 7; // 9
+  const sciY = originY + 3; // 5
+  const labX = originX + 11; // 13
+  const labY = originY + 3; // 5
+
+  const poles: [number, number][] = [
+    [originX + 4, originY - 1], // 6,1 — engine
+    [originX + 8, originY + 1], // 10,3 — gear
+    [originX + 12, originY + 1], // 14,3 — cable
+    [originX + 8, originY + 6], // 10,8 — science asm
+    [originX + 12, originY + 6], // 14,8 — lab
+  ];
+  for (const [px, py] of poles) {
+    if (!placeBuilding(w, sim.chunks, 'small-electric-pole', px, py, 'N')) {
+      throw new Error(`P2: pole ${px},${py}`);
+    }
+  }
+
+  if (!placeBuilding(w, sim.chunks, 'assembling-machine-1', gearX, gearY, 'N')) {
+    throw new Error('P2: gear assembler');
+  }
+  const gearAsm = w.buildings.get(getBuildingAt(w, gearX, gearY)!)!;
+  setAssemblerRecipe(gearAsm, 'iron-gear-wheel');
+  insertItem(gearAsm.inventory, 'iron-plate', 40);
+
+  if (!placeBuilding(w, sim.chunks, 'assembling-machine-1', cableX, cableY, 'N')) {
+    throw new Error('P2: cable assembler');
+  }
+  const cableAsm = w.buildings.get(getBuildingAt(w, cableX, cableY)!)!;
+  setAssemblerRecipe(cableAsm, 'copper-cable');
+  insertItem(cableAsm.inventory, 'copper-plate', 20);
+
+  if (!placeBuilding(w, sim.chunks, 'assembling-machine-1', sciX, sciY, 'N')) {
+    throw new Error('P2: science assembler');
+  }
+  const sciAsm = w.buildings.get(getBuildingAt(w, sciX, sciY)!)!;
+  setAssemblerRecipe(sciAsm, 'automation-science-pack');
+  insertItem(sciAsm.inventory, 'iron-gear-wheel', 10);
+  insertItem(sciAsm.inventory, 'copper-plate', 10);
+
+  if (!placeBuilding(w, sim.chunks, 'lab', labX, labY, 'N')) {
+    throw new Error('P2: lab');
+  }
+  const lab = w.buildings.get(getBuildingAt(w, labX, labY)!)!;
+  insertItem(lab.inventory, 'automation-science-pack', 25);
+  selectResearch(w, 'logistics');
+
+  // Warm up power + craft
+  for (let i = 0; i < 60 * 5; i++) sim.tick();
+
+  const gears = countItem(gearAsm.outputInventory!, 'iron-gear-wheel');
+  const cables = countItem(cableAsm.outputInventory!, 'copper-cable');
+  const packs = countItem(sciAsm.outputInventory!, 'automation-science-pack');
+  const nets = w.power.networks;
+  const powered = nets.some((n) => n.productionKw > 10);
+
+  console.log('Phase2 mid', {
+    gears,
+    cables,
+    packs,
+    powered,
+    networks: nets.map((n) => ({
+      prod: n.productionKw,
+      cons: n.consumptionKw,
+      sat: n.satisfaction,
+    })),
+    research: w.research,
+  });
+
+  if (gears < 1) throw new Error('P2: no gears crafted');
+  if (cables < 1) throw new Error('P2: no cables crafted');
+  if (!powered) throw new Error('P2: steam engine produced no power');
+
+  // Run until logistics unlocks (20 packs × 15s = 300s worst case; packs already in lab)
+  const maxTicks = 60 * 400;
+  for (let i = 0; i < maxTicks; i++) {
+    sim.tick();
+    if (w.research.unlocked.includes('logistics')) break;
+  }
+
+  if (!w.research.unlocked.includes('logistics')) {
+    console.log('Research stuck', {
+      progress: w.research.progress,
+      labInv: lab.inventory.slots,
+      labProg: lab.lab?.progress,
+      sat: w.power.satisfactionByBuilding.get(lab.id),
+      nets: w.power.networks,
+    });
+    throw new Error('P2: logistics research did not complete');
+  }
+
+  // Electronics unlocks electronic-circuit recipe — craft one
+  selectResearch(w, 'electronics');
+  insertItem(lab.inventory, 'automation-science-pack', 40);
+  boiler.boiler!.fuelBuffer = 500;
+  for (let i = 0; i < 60 * 600; i++) {
+    sim.tick();
+    if (w.research.unlocked.includes('electronics')) break;
+  }
+  if (!w.research.unlocked.includes('electronics')) {
+    throw new Error('P2: electronics research did not complete');
+  }
+
+  const circuitAsm = gearAsm;
+  // Clear leftover gears so the single output slot can accept circuits
+  for (let i = 0; i < circuitAsm.outputInventory!.slots.length; i++) {
+    circuitAsm.outputInventory!.slots[i] = null;
+  }
+  for (let i = 0; i < circuitAsm.inventory.slots.length; i++) {
+    circuitAsm.inventory.slots[i] = null;
+  }
+  setAssemblerRecipe(circuitAsm, 'electronic-circuit');
+  insertItem(circuitAsm.inventory, 'iron-plate', 10);
+  insertItem(circuitAsm.inventory, 'copper-cable', 30);
+  boiler.boiler!.fuelBuffer = 100;
+  for (let i = 0; i < 60 * 30; i++) sim.tick();
+  const circuits = countItem(circuitAsm.outputInventory!, 'electronic-circuit');
+  if (circuits < 1) throw new Error('P2: no electronic circuits after unlock');
+
+  console.log('Phase2 done', {
+    unlocked: w.research.unlocked,
+    gears,
+    cables,
+    packsMade: packs,
+    circuits,
+  });
+  console.log('SMOKE OK: assembler + power + research + circuit unlock');
 }
 
 main();

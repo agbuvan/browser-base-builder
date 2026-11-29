@@ -1,12 +1,18 @@
 import Phaser from 'phaser';
 import {
+  ASSEMBLER_FRAMES,
   BELT_FRAMES,
+  BOILER_FRAMES,
   DRILL_FRAMES,
+  ENGINE_FRAMES,
   FURNACE_FRAMES,
   ITEM,
+  LAB_FRAMES,
   TILE,
   WATER_FRAMES,
+  paintAssembler,
   paintBelt,
+  paintBoiler,
   paintChest,
   paintDirt,
   paintDrill,
@@ -16,29 +22,15 @@ import {
   paintInserterArm,
   paintInserterBase,
   paintItem,
+  paintLab,
+  paintPole,
   paintResource,
+  paintSteamEngine,
   paintWater,
 } from './sprites';
 import type { Pix } from './draw';
 
 export const ATLAS_KEY = 'factory-atlas';
-
-export type AtlasFrame =
-  | `grass_${number}`
-  | `dirt_${number}`
-  | `water_${number}`
-  | `res_iron-ore_${number}`
-  | `res_copper-ore_${number}`
-  | `res_coal_${number}`
-  | `res_stone_${number}`
-  | `belt_${number}`
-  | `drill_${0 | 1}_${number}`
-  | `furnace_${number}`
-  | 'inserter_base'
-  | 'inserter_arm'
-  | 'chest'
-  | `item_${string}`
-  | 'ghost';
 
 interface FrameEntry {
   name: string;
@@ -80,6 +72,39 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
   for (let f = 0; f < FURNACE_FRAMES; f++) {
     frames.push({ name: `furnace_${f}`, pix: paintFurnace(f) });
   }
+  for (const active of [0, 1] as const) {
+    for (let f = 0; f < ASSEMBLER_FRAMES; f++) {
+      frames.push({
+        name: `assembler_${active}_${f}`,
+        pix: paintAssembler(f, active === 1),
+      });
+    }
+  }
+  frames.push({ name: 'pole', pix: paintPole() });
+  for (const lit of [0, 1] as const) {
+    for (let f = 0; f < BOILER_FRAMES; f++) {
+      frames.push({
+        name: `boiler_${lit}_${f}`,
+        pix: paintBoiler(f, lit === 1),
+      });
+    }
+  }
+  for (const active of [0, 1] as const) {
+    for (let f = 0; f < ENGINE_FRAMES; f++) {
+      frames.push({
+        name: `engine_${active}_${f}`,
+        pix: paintSteamEngine(f, active === 1),
+      });
+    }
+  }
+  for (const active of [0, 1] as const) {
+    for (let f = 0; f < LAB_FRAMES; f++) {
+      frames.push({
+        name: `lab_${active}_${f}`,
+        pix: paintLab(f, active === 1),
+      });
+    }
+  }
   frames.push({ name: 'inserter_base', pix: paintInserterBase() });
   frames.push({ name: 'inserter_arm', pix: paintInserterArm() });
   frames.push({ name: 'chest', pix: paintChest() });
@@ -90,13 +115,17 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
     'stone',
     'iron-plate',
     'copper-plate',
+    'iron-gear-wheel',
+    'copper-cable',
+    'electronic-circuit',
+    'automation-science-pack',
   ]) {
     frames.push({ name: `item_${item}`, pix: paintItem(item) });
   }
   frames.push({ name: 'ghost', pix: paintGhost() });
 
-  // Pack into a grid: cell size = max frame (64)
-  const cell = TILE * 2;
+  // Pack into a grid: cell size = max frame (96 for 3×3 buildings)
+  const cell = TILE * 3;
   const cols = 8;
   const rows = Math.ceil(frames.length / cols);
   const canvas = document.createElement('canvas');
@@ -105,11 +134,6 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
-
-  const frameData: Record<
-    string,
-    { frame: { x: number; y: number; w: number; h: number } }
-  > = {};
 
   const texture = scene.textures.addCanvas(ATLAS_KEY, canvas);
   if (!texture) {
@@ -123,19 +147,13 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
     const dy = row * cell;
     entry.pix.blitTo(ctx, dx, dy);
     texture.add(entry.name, 0, dx, dy, entry.pix.w, entry.pix.h);
-    frameData[entry.name] = {
-      frame: { x: dx, y: dy, w: entry.pix.w, h: entry.pix.h },
-    };
   });
 
-  // Refresh GPU upload after all putImageData calls
   texture.refresh();
-  void frameData;
   void ITEM;
 }
 
 export function beltFrameName(tick: number): string {
-  // Faster cycle so chevron scroll reads clearly at phone scale
   return `belt_${Math.floor(tick / 2) % BELT_FRAMES}`;
 }
 
@@ -152,4 +170,28 @@ export function drillFrameName(tick: number, active: boolean): string {
 export function furnaceFrameName(tick: number, active: boolean): string {
   if (!active) return 'furnace_0';
   return `furnace_${1 + (Math.floor(tick / 8) % (FURNACE_FRAMES - 1))}`;
+}
+
+export function assemblerFrameName(tick: number, active: boolean): string {
+  const a = active ? 1 : 0;
+  const f = active ? Math.floor(tick / 4) % ASSEMBLER_FRAMES : 0;
+  return `assembler_${a}_${f}`;
+}
+
+export function boilerFrameName(tick: number, lit: boolean): string {
+  const a = lit ? 1 : 0;
+  const f = lit ? Math.floor(tick / 8) % BOILER_FRAMES : 0;
+  return `boiler_${a}_${f}`;
+}
+
+export function engineFrameName(tick: number, active: boolean): string {
+  const a = active ? 1 : 0;
+  const f = active ? Math.floor(tick / 3) % ENGINE_FRAMES : 0;
+  return `engine_${a}_${f}`;
+}
+
+export function labFrameName(tick: number, active: boolean): string {
+  const a = active ? 1 : 0;
+  const f = active ? Math.floor(tick / 10) % LAB_FRAMES : 0;
+  return `lab_${a}_${f}`;
 }
