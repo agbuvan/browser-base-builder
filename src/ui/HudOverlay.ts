@@ -1,0 +1,162 @@
+import { HOTBAR_BUILDINGS } from '../data/buildings';
+
+export type TouchToolMode = 'build' | 'inspect';
+
+export interface HudCallbacks {
+  onHotbar: (index: number) => void;
+  onRotate: () => void;
+  onFuel: () => void;
+  onOre: () => void;
+  onTake: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onMode: (mode: TouchToolMode) => void;
+}
+
+export interface HudState {
+  tick: number;
+  zoom: number;
+  selected: string | null;
+  direction: string;
+  hotbarIndex: number;
+  inventory: string;
+  cursor: string;
+  status: string;
+  mode: TouchToolMode;
+}
+
+const SHORT: Record<string, string> = {
+  'burner-mining-drill': 'Drill',
+  'stone-furnace': 'Furnace',
+  'transport-belt': 'Belt',
+  'burner-inserter': 'Inserter',
+  'wooden-chest': 'Chest',
+};
+
+export class HudOverlay {
+  readonly root: HTMLElement;
+  private statsEl: HTMLElement;
+  private statusEl: HTMLElement;
+  private cursorEl: HTMLElement;
+  private invEl: HTMLElement;
+  private hotbarButtons: HTMLButtonElement[] = [];
+  private modeBuildBtn: HTMLButtonElement;
+  private modeInspectBtn: HTMLButtonElement;
+
+  constructor(parent: HTMLElement, callbacks: HudCallbacks) {
+    this.root = document.createElement('div');
+    this.root.className = 'hud';
+    this.root.setAttribute('role', 'toolbar');
+    this.root.innerHTML = `
+      <div class="hud-top">
+        <div class="hud-panel hud-stats" data-role="stats"></div>
+        <div class="hud-panel hud-status" data-role="status"></div>
+        <div class="hud-panel hud-cursor" data-role="cursor"></div>
+      </div>
+      <div class="hud-right">
+        <button type="button" class="hud-btn hud-btn--compact" data-action="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-action="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-action="rotate" aria-label="Rotate">Rot</button>
+      </div>
+      <div class="hud-bottom">
+        <div class="hud-row">
+          <button type="button" class="hud-btn hud-btn--wide" data-action="mode-build">Build</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="mode-inspect">Info</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="fuel">Coal</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="ore">Ore</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="take">Take</button>
+        </div>
+        <div class="hud-hotbar" data-role="hotbar"></div>
+        <div class="hud-panel hud-inv" data-role="inv"></div>
+        <div class="hud-panel hud-hint hud-hint--desktop" data-role="hint-desktop">
+          WASD/Arrows pan · 1–5 hotbar · R rotate · LMB place · RMB inspect · F coal · G ore · T take · scroll zoom
+        </div>
+        <div class="hud-panel hud-hint hud-hint--touch" data-role="hint-touch">
+          Drag to pan · tap to build/info · pinch or +/− to zoom · use buttons for coal/ore/take/rotate
+        </div>
+      </div>
+    `;
+
+    const hotbar = this.root.querySelector('[data-role="hotbar"]') as HTMLElement;
+    HOTBAR_BUILDINGS.forEach((id, index) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hud-btn';
+      btn.dataset.hotbar = String(index);
+      btn.innerHTML = `<span class="slot">${index + 1}</span><span>${SHORT[id] ?? id}</span>`;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        callbacks.onHotbar(index);
+      });
+      hotbar.appendChild(btn);
+      this.hotbarButtons.push(btn);
+    });
+
+    this.statsEl = this.root.querySelector('[data-role="stats"]') as HTMLElement;
+    this.statusEl = this.root.querySelector('[data-role="status"]') as HTMLElement;
+    this.cursorEl = this.root.querySelector('[data-role="cursor"]') as HTMLElement;
+    this.invEl = this.root.querySelector('[data-role="inv"]') as HTMLElement;
+    this.modeBuildBtn = this.root.querySelector(
+      '[data-action="mode-build"]',
+    ) as HTMLButtonElement;
+    this.modeInspectBtn = this.root.querySelector(
+      '[data-action="mode-inspect"]',
+    ) as HTMLButtonElement;
+
+    const bind = (action: string, fn: () => void) => {
+      const el = this.root.querySelector(`[data-action="${action}"]`);
+      el?.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fn();
+      });
+    };
+
+    bind('zoom-in', callbacks.onZoomIn);
+    bind('zoom-out', callbacks.onZoomOut);
+    bind('rotate', callbacks.onRotate);
+    bind('fuel', callbacks.onFuel);
+    bind('ore', callbacks.onOre);
+    bind('take', callbacks.onTake);
+    bind('mode-build', () => callbacks.onMode('build'));
+    bind('mode-inspect', () => callbacks.onMode('inspect'));
+
+    parent.appendChild(this.root);
+  }
+
+  update(state: HudState): void {
+    const selectedLabel = state.selected
+      ? (SHORT[state.selected] ?? state.selected)
+      : 'none';
+    this.statsEl.textContent = [
+      `Tick ${state.tick} · Zoom ${state.zoom.toFixed(2)}`,
+      `Build: ${selectedLabel} · Dir: ${state.direction} · Mode: ${state.mode}`,
+    ].join('\n');
+
+    if (state.status) {
+      this.statusEl.textContent = state.status;
+      this.statusEl.classList.add('is-visible');
+    } else {
+      this.statusEl.textContent = '';
+      this.statusEl.classList.remove('is-visible');
+    }
+
+    this.cursorEl.textContent = state.cursor;
+    this.invEl.textContent = `Inv: ${state.inventory}`;
+
+    this.hotbarButtons.forEach((btn, i) => {
+      btn.classList.toggle('is-active', i === state.hotbarIndex);
+    });
+    this.modeBuildBtn.classList.toggle('is-active', state.mode === 'build');
+    this.modeInspectBtn.classList.toggle('is-active', state.mode === 'inspect');
+  }
+
+  destroy(): void {
+    this.root.remove();
+  }
+}
+
+export function shortBuildingName(id: string): string {
+  return SHORT[id] ?? id;
+}

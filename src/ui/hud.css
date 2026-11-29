@@ -1,0 +1,279 @@
+/* Touch / HUD chrome — sits above the Phaser canvas */
+
+:root {
+  --hud-bg: rgba(12, 14, 12, 0.82);
+  --hud-border: rgba(200, 192, 168, 0.28);
+  --hud-text: #f0e6c8;
+  --hud-muted: #a8a090;
+  --hud-accent: #c8b070;
+  --hud-ok: #a8e6a8;
+  --hud-danger: #e6a8a8;
+  --hud-btn: rgba(32, 36, 30, 0.92);
+  --hud-btn-active: rgba(80, 72, 40, 0.95);
+  --hud-radius: 8px;
+  --hud-gap: 6px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+
+#app {
+  position: relative;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#app canvas {
+  touch-action: none;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  color: var(--hud-text);
+  font-family: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  box-sizing: border-box;
+  padding:
+    max(8px, var(--safe-t))
+    max(8px, var(--safe-r))
+    max(8px, var(--safe-b))
+    max(8px, var(--safe-l));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud * {
+  box-sizing: border-box;
+}
+
+.hud-panel {
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
+  padding: 8px 10px;
+  backdrop-filter: blur(4px);
+  max-width: min(420px, 100%);
+}
+
+.hud-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hud-gap);
+  pointer-events: none;
+}
+
+.hud-stats {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hud-status {
+  color: var(--hud-ok);
+  max-width: min(420px, 100%);
+  display: none;
+}
+
+.hud-status.is-visible {
+  display: block;
+}
+
+.hud-cursor {
+  color: var(--hud-muted);
+  font-size: 11px;
+  max-width: min(520px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-right {
+  position: absolute;
+  top: max(8px, var(--safe-t));
+  right: max(8px, var(--safe-r));
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-gap);
+  pointer-events: auto;
+}
+
+.hud-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-gap);
+  pointer-events: none;
+  width: 100%;
+  max-width: 720px;
+  align-self: center;
+}
+
+.hud-bottom .hud-row,
+.hud-bottom .hud-hotbar {
+  pointer-events: auto;
+}
+
+.hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hud-gap);
+  align-items: stretch;
+}
+
+.hud-btn {
+  appearance: none;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-btn);
+  color: var(--hud-text);
+  border-radius: var(--hud-radius);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.hud-btn:active,
+.hud-btn.is-active {
+  background: var(--hud-btn-active);
+  border-color: var(--hud-accent);
+  color: #fff6d8;
+}
+
+.hud-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 2px;
+}
+
+.hud-btn--compact {
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 8px;
+}
+
+.hud-btn--wide {
+  flex: 1 1 0;
+}
+
+.hud-hotbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--hud-gap);
+}
+
+.hud-hotbar .hud-btn {
+  flex-direction: column;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 6px 4px;
+}
+
+.hud-hotbar .hud-btn .slot {
+  color: var(--hud-accent);
+  font-size: 10px;
+}
+
+.hud-inv {
+  color: var(--hud-muted);
+  font-size: 11px;
+  max-height: 3.6em;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.hud-hint {
+  color: var(--hud-muted);
+  font-size: 11px;
+}
+
+.hud-hint--desktop {
+  display: none;
+}
+
+.hud-hint--touch {
+  display: block;
+}
+
+/* Desktop: show keyboard hint, keep buttons usable but less dominant */
+@media (hover: hover) and (pointer: fine) {
+  .hud-hint--desktop {
+    display: block;
+  }
+
+  .hud-hint--touch {
+    display: none;
+  }
+
+  .hud-btn {
+    min-height: 36px;
+  }
+}
+
+/* Narrow phones: stack tighter, shrink top panel */
+@media (max-width: 480px) {
+  .hud {
+    font-size: 11px;
+    padding:
+      max(6px, var(--safe-t))
+      max(6px, var(--safe-r))
+      max(6px, var(--safe-b))
+      max(6px, var(--safe-l));
+  }
+
+  .hud-panel {
+    padding: 6px 8px;
+    max-width: 100%;
+  }
+
+  .hud-btn {
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+
+  .hud-hotbar .hud-btn {
+    font-size: 10px;
+    min-height: 48px;
+  }
+
+  .hud-cursor {
+    font-size: 10px;
+  }
+}
+
+/* Landscape phones: keep bottom chrome compact */
+@media (max-height: 420px) and (orientation: landscape) {
+  .hud-inv {
+    display: none;
+  }
+
+  .hud-hint {
+    display: none;
+  }
+
+  .hud-stats {
+    font-size: 10px;
+  }
+
+  .hud-btn {
+    min-height: 40px;
+  }
+}
