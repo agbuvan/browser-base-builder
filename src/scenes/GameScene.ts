@@ -7,6 +7,7 @@ import { WorldRenderer } from '../rendering/WorldRenderer';
 export class GameScene extends Phaser.Scene {
   private sim!: Simulation;
   private worldRenderer!: WorldRenderer;
+  private uiCamera!: Phaser.Cameras.Scene2D.Camera;
   private uiText!: Phaser.GameObjects.Text;
   private helpText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
@@ -33,6 +34,11 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#1a1a1a');
     this.cameras.main.centerOn(TILE_SIZE / 2, TILE_SIZE / 2);
     this.cameras.main.setZoom(1.25);
+
+    // Separate UI camera at zoom 1 so HUD stays screen-fixed while world zooms
+    this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    this.uiCamera.setScroll(0, 0);
+    this.uiCamera.setZoom(1);
 
     this.uiText = this.add
       .text(12, 12, '', {
@@ -75,6 +81,17 @@ export class GameScene extends Phaser.Scene {
         'Scroll: zoom | Starter: drills, belts, furnaces, inserters, coal',
       ].join('\n'),
     );
+
+    const uiObjects = [this.uiText, this.helpText, this.statusText];
+    this.cameras.main.ignore(uiObjects);
+    for (const gfx of this.worldRenderer.displayList()) {
+      this.uiCamera.ignore(gfx);
+    }
+
+    this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
+      this.uiCamera.setSize(gameSize.width, gameSize.height);
+      this.helpText.setY(gameSize.height - 120);
+    });
 
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.wasd = this.input.keyboard!.addKeys('W,A,S,D') as typeof this.wasd;
@@ -126,7 +143,6 @@ export class GameScene extends Phaser.Scene {
       },
     );
 
-    // Disable browser context menu on canvas
     this.game.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -173,7 +189,7 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.sim.update(delta);
 
-    const speed = 320 * (delta / 1000) / this.cameras.main.zoom;
+    const speed = (320 * (delta / 1000)) / this.cameras.main.zoom;
     if (this.cursors.left.isDown || this.wasd.A.isDown) {
       this.cameras.main.scrollX -= speed;
     }
@@ -188,7 +204,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (this.placeHeld && this.input.activePointer.leftButtonDown()) {
-      // Drag-place belts
       if (this.sim.selectedBuilding() === 'transport-belt') {
         this.tryPlace();
       }

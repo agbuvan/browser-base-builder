@@ -26,6 +26,10 @@ export class WorldRenderer {
     this.ghostGfx = scene.add.graphics().setDepth(4);
   }
 
+  displayList(): Phaser.GameObjects.GameObject[] {
+    return [this.tileGfx, this.buildingGfx, this.itemGfx, this.ghostGfx];
+  }
+
   render(ghostTile: { x: number; y: number } | null): void {
     const cam = this.scene.cameras.main;
     const pad = 2;
