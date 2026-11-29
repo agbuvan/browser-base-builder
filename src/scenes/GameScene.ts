@@ -75,7 +75,7 @@ export class GameScene extends Phaser.Scene {
       );
       // Zoom in on the belt strip so left/right channels are readable
       this.cameras.main.setZoom(1.4);
-      this.lastStatus = 'Demo: belt lanes L/R + factory loop';
+      this.lastStatus = 'Demo: Phase 3 logistics + factory loop';
     }
 
     this.toolMode = 'build';
