@@ -64,13 +64,13 @@ export class GameScene extends Phaser.Scene {
     // Visual demo line for screenshots / art review: /?demo=1
     if (new URLSearchParams(window.location.search).has('demo')) {
       const focus = placeDemoFactory(this.sim);
-      for (let i = 0; i < 60 * 25; i++) this.sim.tick();
-      // Bias slightly toward the furnace/chest so the full line reads on phone
+      // Short warmup: items on belts + lit furnace, without burning through demo fuel
+      for (let i = 0; i < 60 * 12; i++) this.sim.tick();
       this.cameras.main.centerOn(
-        (focus.focusX + 1.5) * TILE_SIZE,
-        (focus.focusY + 0.5) * TILE_SIZE,
+        (focus.focusX + 1) * TILE_SIZE,
+        (focus.focusY + 0.75) * TILE_SIZE,
       );
-      this.cameras.main.setZoom(1.0);
+      this.cameras.main.setZoom(0.95);
       this.lastStatus = 'Demo factory placed (pixel art preview)';
     }
 

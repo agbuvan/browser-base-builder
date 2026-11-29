@@ -39,7 +39,7 @@ export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: num
     throw new Error('Demo: failed drill');
   }
   const drill = w.buildings.get(getBuildingAt(w, ironX, ironY)!)!;
-  insertItem(drill.fuelInventory!, 'coal', 50);
+  insertItem(drill.fuelInventory!, 'coal', 80);
 
   const outX = ironX + drill.drill!.outputOffset.x;
   const outY = ironY + drill.drill!.outputOffset.y;
@@ -63,7 +63,8 @@ export function placeDemoFactory(sim: Simulation): { focusX: number; focusY: num
     throw new Error('Demo: failed furnace');
   }
   const furnace = w.buildings.get(getBuildingAt(w, furnX, furnY)!)!;
-  insertItem(furnace.fuelInventory!, 'coal', 30);
+  // Extra fuel so the firebox stays lit through warmup + screenshot/video capture
+  insertItem(furnace.fuelInventory!, 'coal', 80);
 
   const outInsX = furnX + 2;
   const outInsY = furnY;

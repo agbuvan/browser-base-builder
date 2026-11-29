@@ -135,7 +135,8 @@ export function generateFactoryAtlas(scene: Phaser.Scene): void {
 }
 
 export function beltFrameName(tick: number): string {
-  return `belt_${Math.floor(tick / 4) % BELT_FRAMES}`;
+  // Faster cycle so chevron scroll reads clearly at phone scale
+  return `belt_${Math.floor(tick / 2) % BELT_FRAMES}`;
 }
 
 export function waterFrameName(tick: number): string {

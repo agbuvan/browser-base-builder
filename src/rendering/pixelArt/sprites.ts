@@ -131,12 +131,12 @@ export function paintBelt(frame: number): Pix {
   p.dither(0, 5, TILE, TILE - 5, P.beltDark, 0.12, 3);
   p.dither(0, 5, TILE, TILE - 5, P.beltLite, 0.08, 7);
 
-  // Scrolling chevrons (rightward)
-  const shift = frame * 4;
+  // Scrolling chevrons (rightward) — high contrast so motion reads on phone
+  const shift = frame * 8;
   for (let x = -8; x < TILE + 8; x += 8) {
     const sx = ((x + shift) % 32 + 32) % 32;
-    drawChevron(p, sx, 10, P.beltHi);
-    drawChevron(p, sx, 18, P.beltDark);
+    drawChevron(p, sx, 9, P.beltHi);
+    drawChevron(p, sx, 17, P.outline);
   }
 
   // Lane divider
