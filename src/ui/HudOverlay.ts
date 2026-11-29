@@ -8,6 +8,8 @@ export interface HudCallbacks {
   onFuel: () => void;
   onOre: () => void;
   onTake: () => void;
+  onRecipe: () => void;
+  onResearch: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onMode: (mode: TouchToolMode) => void;
@@ -19,10 +21,13 @@ export interface HudState {
   selected: string | null;
   direction: string;
   hotbarIndex: number;
+  hotbarIds: (string | null)[];
   inventory: string;
   cursor: string;
   status: string;
   mode: TouchToolMode;
+  research: string;
+  power: string;
 }
 
 const SHORT: Record<string, string> = {
@@ -31,6 +36,11 @@ const SHORT: Record<string, string> = {
   'transport-belt': 'Belt',
   'burner-inserter': 'Inserter',
   'wooden-chest': 'Chest',
+  'assembling-machine-1': 'Assembler',
+  'small-electric-pole': 'Pole',
+  boiler: 'Boiler',
+  'steam-engine': 'Engine',
+  lab: 'Lab',
 };
 
 export class HudOverlay {
@@ -39,11 +49,15 @@ export class HudOverlay {
   private statusEl: HTMLElement;
   private cursorEl: HTMLElement;
   private invEl: HTMLElement;
+  private researchEl: HTMLElement;
+  private hotbarEl: HTMLElement;
   private hotbarButtons: HTMLButtonElement[] = [];
   private modeBuildBtn: HTMLButtonElement;
   private modeInspectBtn: HTMLButtonElement;
+  private readonly callbacks: HudCallbacks;
 
   constructor(parent: HTMLElement, callbacks: HudCallbacks) {
+    this.callbacks = callbacks;
     this.root = document.createElement('div');
     this.root.className = 'hud';
     this.root.setAttribute('role', 'toolbar');
@@ -52,6 +66,7 @@ export class HudOverlay {
         <div class="hud-panel hud-stats" data-role="stats"></div>
         <div class="hud-panel hud-status" data-role="status"></div>
         <div class="hud-panel hud-cursor" data-role="cursor"></div>
+        <div class="hud-panel hud-research" data-role="research"></div>
       </div>
       <div class="hud-right">
         <button type="button" class="hud-btn hud-btn--compact" data-action="zoom-in" aria-label="Zoom in">+</button>
@@ -65,38 +80,30 @@ export class HudOverlay {
           <button type="button" class="hud-btn hud-btn--wide" data-action="fuel">Coal</button>
           <button type="button" class="hud-btn hud-btn--wide" data-action="ore">Ore</button>
           <button type="button" class="hud-btn hud-btn--wide" data-action="take">Take</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="recipe">Recipe</button>
+          <button type="button" class="hud-btn hud-btn--wide" data-action="research">Tech</button>
         </div>
         <div class="hud-hotbar" data-role="hotbar"></div>
         <div class="hud-panel hud-inv" data-role="inv"></div>
         <div class="hud-panel hud-hint hud-hint--desktop" data-role="hint-desktop">
-          WASD/Arrows pan · 1–5 hotbar · R rotate · LMB place · RMB inspect · F coal · G ore · T take · scroll zoom
+          WASD pan · 1–0 hotbar · R rotate · C recipe · N research · LMB place · RMB inspect · F coal · G ore · T take
         </div>
         <div class="hud-panel hud-hint hud-hint--touch" data-role="hint-touch">
-          Drag to pan · tap to build/info · pinch or +/− to zoom · use buttons for coal/ore/take/rotate
+          Drag pan · tap build/info · Recipe/Tech buttons · pinch or +/− zoom
         </div>
       </div>
     `;
 
-    const hotbar = this.root.querySelector('[data-role="hotbar"]') as HTMLElement;
-    HOTBAR_BUILDINGS.forEach((id, index) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'hud-btn';
-      btn.dataset.hotbar = String(index);
-      btn.innerHTML = `<span class="slot">${index + 1}</span><span>${SHORT[id] ?? id}</span>`;
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        callbacks.onHotbar(index);
-      });
-      hotbar.appendChild(btn);
-      this.hotbarButtons.push(btn);
-    });
+    this.hotbarEl = this.root.querySelector('[data-role="hotbar"]') as HTMLElement;
+    this.rebuildHotbar(HOTBAR_BUILDINGS);
 
     this.statsEl = this.root.querySelector('[data-role="stats"]') as HTMLElement;
     this.statusEl = this.root.querySelector('[data-role="status"]') as HTMLElement;
     this.cursorEl = this.root.querySelector('[data-role="cursor"]') as HTMLElement;
     this.invEl = this.root.querySelector('[data-role="inv"]') as HTMLElement;
+    this.researchEl = this.root.querySelector(
+      '[data-role="research"]',
+    ) as HTMLElement;
     this.modeBuildBtn = this.root.querySelector(
       '[data-action="mode-build"]',
     ) as HTMLButtonElement;
@@ -119,19 +126,53 @@ export class HudOverlay {
     bind('fuel', callbacks.onFuel);
     bind('ore', callbacks.onOre);
     bind('take', callbacks.onTake);
+    bind('recipe', callbacks.onRecipe);
+    bind('research', callbacks.onResearch);
     bind('mode-build', () => callbacks.onMode('build'));
     bind('mode-inspect', () => callbacks.onMode('inspect'));
 
     parent.appendChild(this.root);
   }
 
+  private rebuildHotbar(ids: readonly string[]): void {
+    this.hotbarEl.innerHTML = '';
+    this.hotbarButtons = [];
+    ids.forEach((id, index) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hud-btn';
+      btn.dataset.hotbar = String(index);
+      const slotLabel = index === 9 ? '0' : String(index + 1);
+      btn.innerHTML = `<span class="slot">${slotLabel}</span><span>${SHORT[id] ?? id}</span>`;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onHotbar(index);
+      });
+      this.hotbarEl.appendChild(btn);
+      this.hotbarButtons.push(btn);
+    });
+  }
+
   update(state: HudState): void {
+    const ids = state.hotbarIds.filter((x): x is string => !!x);
+    if (
+      ids.length !== this.hotbarButtons.length ||
+      ids.some((id, i) => {
+        const btn = this.hotbarButtons[i];
+        return btn && !btn.innerHTML.includes(SHORT[id] ?? id);
+      })
+    ) {
+      this.rebuildHotbar(ids.length ? ids : HOTBAR_BUILDINGS);
+    }
+
     const selectedLabel = state.selected
       ? (SHORT[state.selected] ?? state.selected)
       : 'none';
     this.statsEl.textContent = [
       `Tick ${state.tick} · Zoom ${state.zoom.toFixed(2)}`,
       `Build: ${selectedLabel} · Dir: ${state.direction} · Mode: ${state.mode}`,
+      state.power,
     ].join('\n');
 
     if (state.status) {
@@ -144,6 +185,7 @@ export class HudOverlay {
 
     this.cursorEl.textContent = state.cursor;
     this.invEl.textContent = `Inv: ${state.inventory}`;
+    this.researchEl.textContent = state.research;
 
     this.hotbarButtons.forEach((btn, i) => {
       btn.classList.toggle('is-active', i === state.hotbarIndex);

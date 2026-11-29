@@ -1,4 +1,5 @@
-import { CHUNK_SIZE, HOTBAR_BUILDINGS, UPS } from '../data/buildings';
+import { CHUNK_SIZE, UPS, hotbarForTechs } from '../data/buildings';
+import { STARTING_UNLOCKED_TECHS } from '../data/technologies';
 import type { BuildingType, Direction, WorldState } from '../types';
 import {
   countItem,
@@ -10,7 +11,16 @@ import {
 import { tickBelts } from './systems/BeltSystem';
 import { tickInserters } from './systems/InserterSystem';
 import { tickMining } from './systems/MiningSystem';
-import { tickProduction } from './systems/ProductionSystem';
+import {
+  cycleAssemblerRecipe,
+  tickProduction,
+} from './systems/ProductionSystem';
+import { tickPower } from './systems/PowerSystem';
+import {
+  cycleResearch,
+  researchSummary,
+  tickResearch,
+} from './systems/ResearchSystem';
 import { ChunkManager } from './world/ChunkManager';
 import { rotateClockwise } from './world/directions';
 import { canPlaceBuilding, getBuildingAt, placeBuilding } from './world/Placement';
@@ -35,6 +45,7 @@ export class Simulation {
       CHUNK_SIZE,
     );
     giveStarterItems(this.world);
+    this.refreshHotbar();
   }
 
   /** Frame-rate independent fixed tick stepping. */
@@ -52,7 +63,24 @@ export class Simulation {
     tickMining(this.world, this.chunks);
     tickBelts(this.world);
     tickInserters(this.world);
+    // Power before production/research so satisfaction applies this tick
+    tickPower(this.world);
     tickProduction(this.world);
+    tickResearch(this.world);
+    this.refreshHotbar();
+  }
+
+  refreshHotbar(): void {
+    const next = hotbarForTechs(this.world.research.unlocked);
+    const prevSelected =
+      this.world.player.hotbar[this.world.player.selectedHotbarIndex] ?? null;
+    this.world.player.hotbar = [...next];
+    const idx = prevSelected ? next.indexOf(prevSelected) : -1;
+    this.world.player.selectedHotbarIndex =
+      idx >= 0 ? idx : Math.min(this.world.player.selectedHotbarIndex, next.length - 1);
+    if (this.world.player.selectedHotbarIndex < 0) {
+      this.world.player.selectedHotbarIndex = 0;
+    }
   }
 
   selectedBuilding(): BuildingType | null {
@@ -111,6 +139,13 @@ export class Simulation {
           parts.push(`smelt=${b.furnace.progress.toFixed(2)}`);
           if (b.furnace.recipeId) parts.push(b.furnace.recipeId);
         }
+        if (b.assembler) {
+          parts.push(
+            `craft=${b.assembler.recipeId ?? 'none'}@${b.assembler.progress.toFixed(2)}`,
+          );
+          const sat = this.world.power.satisfactionByBuilding.get(b.id);
+          if (sat !== undefined) parts.push(`pwr=${(sat * 100).toFixed(0)}%`);
+        }
         if (b.inserter) {
           parts.push(b.inserter.state);
           if (b.inserter.heldItem) {
@@ -121,6 +156,28 @@ export class Simulation {
           const n =
             b.belt.lanes[0].items.length + b.belt.lanes[1].items.length;
           parts.push(`beltItems=${n}`);
+        }
+        if (b.boiler) {
+          parts.push(`steam=${b.boiler.steamBuffer.toFixed(1)}`);
+          parts.push(`fuelBuf=${b.boiler.fuelBuffer.toFixed(2)}`);
+        }
+        if (b.steamEngine) {
+          parts.push(`gen=${b.steamEngine.lastPowerKw.toFixed(0)}kW`);
+        }
+        if (b.lab) {
+          parts.push(`lab=${b.lab.progress.toFixed(2)}`);
+          const sat = this.world.power.satisfactionByBuilding.get(b.id);
+          if (sat !== undefined) parts.push(`pwr=${(sat * 100).toFixed(0)}%`);
+        }
+        if (b.pole) {
+          const net = this.world.power.networks.find((n) =>
+            n.buildingIds.includes(b.id),
+          );
+          if (net) {
+            parts.push(
+              `net ${net.productionKw.toFixed(0)}/${net.consumptionKw.toFixed(0)}kW ${(net.satisfaction * 100).toFixed(0)}%`,
+            );
+          }
         }
       }
     }
@@ -142,7 +199,8 @@ export class Simulation {
       b.fuelInventory &&
       (b.type === 'burner-mining-drill' ||
         b.type === 'burner-inserter' ||
-        b.type === 'stone-furnace')
+        b.type === 'stone-furnace' ||
+        b.type === 'boiler')
     ) {
       targetInv = b.fuelInventory;
     } else if (b.chest) {
@@ -151,9 +209,13 @@ export class Simulation {
       targetInv = b.inventory;
     } else if (
       b.fuelInventory &&
-      (b.type === 'burner-mining-drill' || b.type === 'burner-inserter')
+      (b.type === 'burner-mining-drill' ||
+        b.type === 'burner-inserter' ||
+        b.type === 'boiler')
     ) {
       targetInv = b.fuelInventory;
+    } else if (b.assembler || b.lab) {
+      targetInv = b.inventory;
     }
 
     removeItem(this.world.player.inventory, itemId, 1);
@@ -194,6 +256,33 @@ export class Simulation {
     }
     return `Took ${stack.itemId}`;
   }
+
+  cycleRecipeAt(tileX: number, tileY: number): string {
+    const bid = getBuildingAt(this.world, tileX, tileY);
+    if (!bid) return 'No building';
+    const b = this.world.buildings.get(bid);
+    if (!b) return 'No building';
+    return cycleAssemblerRecipe(this.world, b);
+  }
+
+  cycleResearch(): string {
+    return cycleResearch(this.world);
+  }
+
+  researchInfo(): string {
+    return researchSummary(this.world);
+  }
+
+  powerInfo(): string {
+    const nets = this.world.power.networks;
+    if (nets.length === 0) return 'Power: no networks';
+    return nets
+      .map(
+        (n) =>
+          `Net${n.id}: ${n.productionKw.toFixed(0)}/${n.consumptionKw.toFixed(0)}kW ${(n.satisfaction * 100).toFixed(0)}%`,
+      )
+      .join(' · ');
+  }
 }
 
 function createInitialWorld(seed: number): WorldState {
@@ -209,9 +298,18 @@ function createInitialWorld(seed: number): WorldState {
       x: 0,
       y: 0,
       inventory: createInventory(40),
-      hotbar: [...HOTBAR_BUILDINGS],
+      hotbar: [],
       selectedHotbarIndex: 0,
       buildDirection: 'E' as Direction,
+    },
+    research: {
+      currentTechId: null,
+      progress: 0,
+      unlocked: [...STARTING_UNLOCKED_TECHS],
+    },
+    power: {
+      networks: [],
+      satisfactionByBuilding: new Map(),
     },
   };
 }
@@ -220,9 +318,15 @@ function giveStarterItems(world: WorldState): void {
   insertItem(world.player.inventory, 'burner-mining-drill', 10);
   insertItem(world.player.inventory, 'stone-furnace', 10);
   insertItem(world.player.inventory, 'transport-belt', 200);
-  insertItem(world.player.inventory, 'burner-inserter', 20);
+  insertItem(world.player.inventory, 'burner-inserter', 30);
   insertItem(world.player.inventory, 'wooden-chest', 20);
-  insertItem(world.player.inventory, 'coal', 200);
-  insertItem(world.player.inventory, 'iron-plate', 50);
+  insertItem(world.player.inventory, 'assembling-machine-1', 10);
+  insertItem(world.player.inventory, 'small-electric-pole', 40);
+  insertItem(world.player.inventory, 'boiler', 4);
+  insertItem(world.player.inventory, 'steam-engine', 4);
+  insertItem(world.player.inventory, 'lab', 2);
+  insertItem(world.player.inventory, 'coal', 400);
+  insertItem(world.player.inventory, 'iron-plate', 100);
+  insertItem(world.player.inventory, 'copper-plate', 100);
   insertItem(world.player.inventory, 'wood', 50);
 }

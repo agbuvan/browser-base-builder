@@ -178,6 +178,18 @@
   gap: var(--hud-gap);
 }
 
+@media (min-width: 640px) {
+  .hud-hotbar {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+.hud-research {
+  color: var(--hud-accent);
+  font-size: 11px;
+  max-width: min(520px, 100%);
+}
+
 .hud-hotbar .hud-btn {
   flex-direction: column;
   font-size: 11px;

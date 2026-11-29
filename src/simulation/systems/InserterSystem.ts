@@ -83,13 +83,14 @@ function dropIntoTarget(
     return true;
   }
 
-  if (target.type === 'stone-furnace') {
+  if (target.type === 'stone-furnace' || target.type === 'boiler') {
     const def = getItem(item.itemId);
     if (def.fuelValue && target.fuelInventory) {
       if (!canInsert(target.fuelInventory, item.itemId, item.count)) return false;
       insertItem(target.fuelInventory, item.itemId, item.count);
       return true;
     }
+    if (target.type === 'boiler') return false;
     if (!canInsert(target.inventory, item.itemId, item.count)) return false;
     insertItem(target.inventory, item.itemId, item.count);
     return true;
@@ -99,6 +100,12 @@ function dropIntoTarget(
     if (!target.fuelInventory) return false;
     if (!canInsert(target.fuelInventory, item.itemId, item.count)) return false;
     insertItem(target.fuelInventory, item.itemId, item.count);
+    return true;
+  }
+
+  if (target.assembler || target.lab) {
+    if (!canInsert(target.inventory, item.itemId, item.count)) return false;
+    insertItem(target.inventory, item.itemId, item.count);
     return true;
   }
 

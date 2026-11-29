@@ -7,6 +7,10 @@ export const BELT_FRAMES = 4;
 export const DRILL_FRAMES = 4;
 export const FURNACE_FRAMES = 3;
 export const WATER_FRAMES = 4;
+export const ASSEMBLER_FRAMES = 4;
+export const BOILER_FRAMES = 3;
+export const ENGINE_FRAMES = 4;
+export const LAB_FRAMES = 3;
 
 /** Grass tile with soft clump variation (variant 0..3). */
 export function paintGrass(v: number): Pix {
@@ -364,10 +368,179 @@ export function paintItem(kind: string): Pix {
       p.rect(1, 3, 11, 9, P.copperDeep);
       p.fill(2, 4, 10, 5, P.copperHi);
       break;
+    case 'iron-gear-wheel':
+      p.circle(6, 6, 5, P.gear);
+      p.circle(6, 6, 2, P.metalDark);
+      for (const [gx, gy] of [
+        [6, 1],
+        [10, 6],
+        [6, 10],
+        [2, 6],
+      ]) {
+        p.set(gx!, gy!, P.gear);
+      }
+      break;
+    case 'copper-cable':
+      p.fill(2, 4, 10, 8, P.cable);
+      p.fill(3, 5, 9, 7, P.copperHi);
+      p.set(4, 3, P.cable);
+      p.set(8, 8, P.cable);
+      break;
+    case 'electronic-circuit':
+      p.fill(1, 2, 11, 10, P.circuitGreen);
+      p.rect(1, 2, 11, 10, P.outline);
+      p.fill(3, 4, 5, 6, P.metalHi);
+      p.fill(7, 5, 9, 8, P.metalDark);
+      break;
+    case 'automation-science-pack':
+      p.fill(2, 1, 10, 11, P.scienceRed);
+      p.rect(2, 1, 10, 11, P.outline);
+      p.fill(4, 3, 8, 5, P.metalHi);
+      p.fill(5, 6, 7, 9, P.metalLite);
+      break;
     default:
       p.circle(6, 6, 4, P.metalLite);
       break;
   }
+  return p;
+}
+
+/** Assembling machine 1 — 96×96. frame spins the arm when active. */
+export function paintAssembler(frame: number, active: boolean): Pix {
+  const s = TILE * 3;
+  const p = new Pix(s, s);
+  p.fill(6, 6, s - 4, s - 4, P.shadow, 80);
+  p.fill(8, 10, s - 8, s - 8, P.assemblerBody);
+  p.rect(8, 10, s - 8, s - 8, P.outline);
+  p.fill(12, 14, s - 12, 28, P.assemblerLite);
+  // Corner mounts
+  for (const [mx, my] of [
+    [14, 16],
+    [s - 18, 16],
+    [14, s - 20],
+    [s - 18, s - 20],
+  ]) {
+    p.fill(mx!, my!, mx! + 6, my! + 6, P.metalDark);
+    p.set(mx! + 2, my! + 2, P.metalHi);
+  }
+  // Crafting bay
+  p.fill(28, 32, s - 28, s - 24, P.metalDark);
+  p.rect(28, 32, s - 28, s - 24, P.outline);
+  const cx = s / 2;
+  const cy = s / 2 + 4;
+  p.circle(cx, cy, 14, P.metal);
+  p.circle(cx, cy, 10, P.assemblerLite);
+  if (active) {
+    const a = (frame / ASSEMBLER_FRAMES) * Math.PI * 2;
+    const x2 = Math.round(cx + Math.cos(a) * 12);
+    const y2 = Math.round(cy + Math.sin(a) * 12);
+    line(p, cx, cy, x2, y2, P.assemblerAccent);
+    p.circle(cx, cy, 3, P.fireMid);
+  } else {
+    p.circle(cx, cy, 3, P.metalDark);
+  }
+  // Status lamp
+  p.fill(s - 22, 16, s - 14, 22, active ? P.fireHi : P.metalDark);
+  return p;
+}
+
+/** Small electric pole 32×32. */
+export function paintPole(): Pix {
+  const p = new Pix(TILE, TILE);
+  p.fill(14, 4, 18, 28, P.poleWood);
+  p.rect(14, 4, 18, 28, P.outline);
+  p.fill(8, 6, 24, 10, P.metal);
+  p.rect(8, 6, 24, 10, P.outline);
+  p.set(9, 7, P.poleWire);
+  p.set(22, 7, P.poleWire);
+  p.fill(12, 26, 20, 30, P.metalDark);
+  return p;
+}
+
+/** Boiler 64×96 (2×3). frame glows firebox when lit. */
+export function paintBoiler(frame: number, lit: boolean): Pix {
+  const w = TILE * 2;
+  const h = TILE * 3;
+  const p = new Pix(w, h);
+  p.fill(4, 4, w - 2, h - 2, P.shadow, 70);
+  p.fill(8, 10, w - 8, h - 10, P.boilerBody);
+  p.rect(8, 10, w - 8, h - 10, P.outline);
+  p.fill(12, 14, w - 12, 28, P.boilerLite);
+  // Chimney / steam vent
+  p.fill(w / 2 - 6, 2, w / 2 + 6, 14, P.metalDark);
+  p.rect(w / 2 - 6, 2, w / 2 + 6, 14, P.outline);
+  if (lit && frame > 0) {
+    p.circle(w / 2, 2, 3 + frame, P.metalLite, 140);
+  }
+  // Firebox
+  p.fill(16, h - 36, w - 16, h - 14, P.metalDark);
+  p.rect(16, h - 36, w - 16, h - 14, P.outline);
+  if (lit) {
+    p.fill(20, h - 32, w - 20, h - 18, frame === 0 ? P.fireDeep : P.fireMid);
+    if (frame === 2) p.circle(w / 2, h - 26, 4, P.fireHi);
+  }
+  // Pipe stubs (east/west feel)
+  p.fill(0, 40, 10, 52, P.metal);
+  p.fill(w - 10, 40, w, 52, P.metal);
+  return p;
+}
+
+/** Steam engine 96×64 (3×2). frame animates piston. */
+export function paintSteamEngine(frame: number, active: boolean): Pix {
+  const w = TILE * 3;
+  const h = TILE * 2;
+  const p = new Pix(w, h);
+  p.fill(4, 6, w - 2, h - 2, P.shadow, 70);
+  p.fill(8, 12, w - 8, h - 10, P.engineBody);
+  p.rect(8, 12, w - 8, h - 10, P.outline);
+  p.fill(12, 16, w - 12, 28, P.engineLite);
+  // Cylinder
+  p.fill(18, 30, 50, h - 14, P.metalDark);
+  p.rect(18, 30, 50, h - 14, P.outline);
+  const piston = active ? 18 + (frame % ENGINE_FRAMES) * 4 : 22;
+  p.fill(piston, 34, piston + 14, h - 18, P.metalLite);
+  // Flywheel
+  const fx = w - 28;
+  const fy = h / 2 + 4;
+  p.circle(fx, fy, 16, P.metalDark);
+  p.circle(fx, fy, 12, P.metal);
+  if (active) {
+    const a = (frame / ENGINE_FRAMES) * Math.PI * 2;
+    line(
+      p,
+      fx,
+      fy,
+      Math.round(fx + Math.cos(a) * 10),
+      Math.round(fy + Math.sin(a) * 10),
+      P.assemblerAccent,
+    );
+  }
+  p.circle(fx, fy, 3, P.metalHi);
+  return p;
+}
+
+/** Lab 96×96. frame pulses glass when researching. */
+export function paintLab(frame: number, active: boolean): Pix {
+  const s = TILE * 3;
+  const p = new Pix(s, s);
+  p.fill(6, 6, s - 4, s - 4, P.shadow, 80);
+  p.fill(10, 12, s - 10, s - 10, P.labBody);
+  p.rect(10, 12, s - 10, s - 10, P.outline);
+  p.fill(16, 18, s - 16, 34, P.assemblerLite);
+  // Glass dome / windows
+  p.fill(28, 40, s - 28, s - 24, P.metalDark);
+  p.rect(28, 40, s - 28, s - 24, P.outline);
+  const glass = active
+    ? frame === 0
+      ? P.labGlass
+      : frame === 1
+        ? P.scienceRed
+        : P.fireHi
+    : '#2a4050';
+  p.fill(34, 46, s - 34, s - 30, glass, active ? 220 : 180);
+  // Pack slot indicator
+  p.fill(s / 2 - 8, 20, s / 2 + 8, 30, active ? P.scienceRed : P.metalDark);
+  p.rect(s / 2 - 8, 20, s / 2 + 8, 30, P.outline);
   return p;
 }
 

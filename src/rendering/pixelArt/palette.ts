@@ -64,6 +64,21 @@ export const P = {
   drillBit: '#c8d0d8',
   inserterArm: '#d4a040',
   inserterJoint: '#e8c060',
+  assemblerBody: '#3a5868',
+  assemblerLite: '#5a7888',
+  assemblerAccent: '#c8a040',
+  poleWood: '#6a4a28',
+  poleWire: '#c8a878',
+  boilerBody: '#4a4848',
+  boilerLite: '#6a6868',
+  engineBody: '#3a4a58',
+  engineLite: '#5a6a78',
+  labBody: '#385868',
+  labGlass: '#70b8c8',
+  scienceRed: '#c83030',
+  circuitGreen: '#38a048',
+  gear: '#9098a0',
+  cable: '#d87838',
 } as const;
 
 export type PaletteColor = (typeof P)[keyof typeof P];

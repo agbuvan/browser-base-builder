@@ -7,11 +7,17 @@ import {
 } from '../simulation/world/directions';
 import { BUILDINGS } from '../data/buildings';
 import type { Building, Direction } from '../types';
+import { poleWirePairs } from '../simulation/systems/PowerSystem';
+import { labHasWork } from '../simulation/systems/ResearchSystem';
 import {
   ATLAS_KEY,
+  assemblerFrameName,
   beltFrameName,
+  boilerFrameName,
   drillFrameName,
+  engineFrameName,
   furnaceFrameName,
+  labFrameName,
   waterFrameName,
 } from './pixelArt/atlas';
 import { variantIndex } from './pixelArt/draw';
@@ -33,6 +39,7 @@ export class WorldRenderer {
   private readonly resourceBlitter: Phaser.GameObjects.Blitter;
   private readonly itemBlitter: Phaser.GameObjects.Blitter;
   private readonly ghostImage: Phaser.GameObjects.Image;
+  private readonly wireGfx: Phaser.GameObjects.Graphics;
   private readonly buildingVisuals = new Map<string, BuildingVisual>();
   private lastTerrainKey = '';
   private readonly displayObjects: Phaser.GameObjects.GameObject[];
@@ -43,6 +50,7 @@ export class WorldRenderer {
 
     this.terrainBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(0);
     this.resourceBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(1);
+    this.wireGfx = scene.add.graphics().setDepth(2.5);
     this.itemBlitter = scene.add.blitter(0, 0, ATLAS_KEY).setDepth(5);
     this.ghostImage = scene.add
       .image(0, 0, ATLAS_KEY, 'ghost')
@@ -54,6 +62,7 @@ export class WorldRenderer {
     this.displayObjects = [
       this.terrainBlitter,
       this.resourceBlitter,
+      this.wireGfx,
       this.itemBlitter,
       this.ghostImage,
     ];
@@ -80,9 +89,24 @@ export class WorldRenderer {
     this.sim.chunks.ensureArea(this.sim.world, minX, minY, maxX, maxY);
 
     this.drawTerrain(minX, minY, maxX, maxY);
+    this.drawPowerWires();
     this.syncBuildings(minX, minY, maxX, maxY);
     this.drawBeltItems(minX, minY, maxX, maxY);
     this.drawGhost(ghostTile);
+  }
+
+  private drawPowerWires(): void {
+    this.wireGfx.clear();
+    const pairs = poleWirePairs(this.sim.world);
+    this.wireGfx.lineStyle(2, 0xc8a878, 0.85);
+    for (const p of pairs) {
+      this.wireGfx.lineBetween(
+        p.ax * TILE_SIZE,
+        p.ay * TILE_SIZE,
+        p.bx * TILE_SIZE,
+        p.by * TILE_SIZE,
+      );
+    }
   }
 
   private drawTerrain(
@@ -93,7 +117,6 @@ export class WorldRenderer {
   ): void {
     const tick = this.sim.world.tick;
     const waterFrame = waterFrameName(tick);
-    // Refresh terrain when camera cell range changes, water animates, or resources deplete
     const terrainKey = `${minX},${minY},${maxX},${maxY},${waterFrame},${Math.floor(tick / 15)}`;
     if (terrainKey === this.lastTerrainKey) return;
     this.lastTerrainKey = terrainKey;
@@ -144,7 +167,6 @@ export class WorldRenderer {
         building.x > maxX ||
         building.y > maxY
       ) {
-        // Hide off-camera visuals but keep them pooled
         const existing = this.buildingVisuals.get(building.id);
         if (existing) {
           existing.root.setVisible(false);
@@ -164,15 +186,12 @@ export class WorldRenderer {
       this.updateBuildingVisual(visual, building, tick);
     }
 
-    // Remove destroyed buildings
     for (const [id, visual] of this.buildingVisuals) {
       if (!this.sim.world.buildings.has(id)) {
         visual.root.destroy();
         visual.arm?.destroy();
         visual.held?.destroy();
         this.buildingVisuals.delete(id);
-      } else if (!seen.has(id)) {
-        // off-camera already handled
       }
     }
   }
@@ -209,6 +228,16 @@ export class WorldRenderer {
         return 'drill_0_0';
       case 'stone-furnace':
         return 'furnace_0';
+      case 'assembling-machine-1':
+        return 'assembler_0_0';
+      case 'small-electric-pole':
+        return 'pole';
+      case 'boiler':
+        return 'boiler_0_0';
+      case 'steam-engine':
+        return 'engine_0_0';
+      case 'lab':
+        return 'lab_0_0';
       case 'burner-inserter':
         return 'inserter_base';
       case 'wooden-chest':
@@ -247,6 +276,38 @@ export class WorldRenderer {
         const lit =
           !!furnace && furnace.progress > 0 && furnace.fuelBuffer > 0;
         visual.root.setTexture(ATLAS_KEY, furnaceFrameName(tick, lit));
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'assembling-machine-1': {
+        const active =
+          !!building.assembler &&
+          (building.assembler.active || building.assembler.progress > 0);
+        visual.root.setTexture(ATLAS_KEY, assemblerFrameName(tick, active));
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'small-electric-pole': {
+        visual.root.setTexture(ATLAS_KEY, 'pole');
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'boiler': {
+        const lit = (building.boiler?.fuelBuffer ?? 0) > 0.01;
+        visual.root.setTexture(ATLAS_KEY, boilerFrameName(tick, lit));
+        // Footprint is fixed 2×3; art faces north–south (no rotate)
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'steam-engine': {
+        const active = (building.steamEngine?.lastPowerKw ?? 0) > 1;
+        visual.root.setTexture(ATLAS_KEY, engineFrameName(tick, active));
+        visual.root.setAngle(0);
+        break;
+      }
+      case 'lab': {
+        const active = labHasWork(this.sim.world, building);
+        visual.root.setTexture(ATLAS_KEY, labFrameName(tick, active));
         visual.root.setAngle(0);
         break;
       }
@@ -325,17 +386,19 @@ export class WorldRenderer {
           TILE_SIZE,
         );
         for (const item of building.belt.lanes[lane as 0 | 1]!.items) {
-          const prog = progressToWorld(
-            building.belt.direction,
-            item.position,
-            TILE_SIZE,
-          );
-          const bob = this.itemBlitter.create(
-            baseX + laneOff.x + prog.x - 6,
-            baseY + laneOff.y + prog.y - 6,
+          this.itemBlitter.create(
+            baseX + laneOff.x + progressToWorld(
+              building.belt.direction,
+              item.position,
+              TILE_SIZE,
+            ).x - 6,
+            baseY + laneOff.y + progressToWorld(
+              building.belt.direction,
+              item.position,
+              TILE_SIZE,
+            ).y - 6,
             itemFrame(item.itemType),
           );
-          void bob;
         }
       }
     }
@@ -360,7 +423,6 @@ export class WorldRenderer {
 }
 
 function dirToAngle(dir: Direction): number {
-  // Phaser degrees; sprite art faces East
   switch (dir) {
     case 'E':
       return 0;
@@ -387,7 +449,5 @@ function dirToRad(dir: Direction): number {
 }
 
 function itemFrame(itemId: string): string {
-  const key = `item_${itemId}`;
-  // Fallback to iron-ore if unknown
-  return key;
+  return `item_${itemId}`;
 }
